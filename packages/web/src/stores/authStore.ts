@@ -24,6 +24,7 @@ export interface WebUser {
   trialEndsAt?: string;
   supabaseId?: string;
   allowed_modules?: string[];
+  assigned_counter?: string;
 }
 
 export interface StaffAccount {
@@ -35,6 +36,7 @@ export interface StaffAccount {
   password: string;
   role: StaffRole;
   allowed_modules?: string[];
+  assigned_counter?: string;
   createdAt: string;
 }
 
@@ -476,6 +478,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (userInOrg.role !== role) {
         return { success: false, error: 'Please select your correct role.' };
       }
+      // Fetch latest org-isolated allowed_modules & assigned_counter from Supabase if online
+      let latestModules = userInOrg.allowed_modules;
+      let latestCounter = userInOrg.assigned_counter;
+      const sbLogin = getSupabase();
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (sbLogin && isSupabaseConfigured && uuidRegex.test(userInOrg.orgId)) {
+        try {
+          const { data: remoteStaff } = await sbLogin
+            .from('org_staff')
+            .select('allowed_modules, assigned_counter')
+            .eq('org_id', userInOrg.orgId)
+            .eq('username', userInOrg.username.toLowerCase())
+            .maybeSingle();
+          if (remoteStaff) {
+            if (Array.isArray(remoteStaff.allowed_modules)) {
+              latestModules = remoteStaff.allowed_modules as string[];
+            }
+            if (typeof remoteStaff.assigned_counter === 'string') {
+              latestCounter = remoteStaff.assigned_counter;
+            }
+          }
+        } catch {
+          // Offline fallback to local values
+        }
+      }
+
       const webUser: WebUser = {
         id: userInOrg.id,
         orgId: userInOrg.orgId,
@@ -484,14 +512,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         full_name: userInOrg.fullName,
         storeName: userInOrg.orgName,
         role: userInOrg.role,
-        allowed_modules: userInOrg.allowed_modules,
+        allowed_modules: latestModules,
+        assigned_counter: latestCounter,
       };
       const token = `zent_role_${Date.now()}`;
       localStorage.setItem('martpos_token', token);
       localStorage.setItem('martpos_user', JSON.stringify(webUser));
       set({ user: webUser, currentUser: webUser, token, isAuthenticated: true });
 
-      const sbLogin = getSupabase();
       if (sbLogin && isSupabaseConfigured) {
         void sbLogin.from('audit_logs').insert({
           org_id: userInOrg.orgId,

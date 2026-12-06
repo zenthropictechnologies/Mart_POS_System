@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AppInfo } from '@shared/types/app';
 import { NAV_SECTIONS, ALL_NAV_ITEMS } from '@shared/constants/app';
-import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, RefreshCw } from 'lucide-react';
+import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, RefreshCw, Lock } from 'lucide-react';
 import { Tooltip } from '@renderer/components/ui/Tooltip';
 import { useAuthStore } from '@renderer/stores/authStore';
 import { useCounterStore } from '@renderer/stores/counterStore';
@@ -31,6 +31,7 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
   const { mode, setMode } = useThemeStore();
   const {
     activeCounterId,
+    activeCounterName,
     counters,
     wsConnected,
     syncStatus,
@@ -106,22 +107,32 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
 
         {/* Right side: Counter selector, Cloud Sync, Live clock, theme toggle, notifications, license badge, user */}
         <div className="flex items-center gap-2.5">
-          {/* Multi-Counter Selector */}
-          <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1 text-xs border border-surface-border dark:bg-slate-800 dark:border-slate-700">
-            <Monitor className={`h-3.5 w-3.5 ${wsConnected ? 'text-emerald-500' : 'text-slate-400'}`} />
-            <select
-              value={activeCounterId}
-              onChange={(e) => setCounter(e.target.value)}
-              aria-label="Active POS Counter"
-              className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-            >
-              {counters.map((c) => (
-                <option key={c.id} value={c.id} className="dark:bg-slate-900">
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Multi-Counter Selector (Admin editable; other roles read-only) */}
+          {currentUser?.role === 'admin' ? (
+            <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1 text-xs border border-surface-border dark:bg-slate-800 dark:border-slate-700">
+              <Monitor className={`h-3.5 w-3.5 ${wsConnected ? 'text-emerald-500' : 'text-slate-400'}`} />
+              <select
+                value={activeCounterId}
+                onChange={(e) => setCounter(e.target.value)}
+                aria-label="Active POS Counter"
+                className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {counters.map((c) => (
+                  <option key={c.id} value={c.id} className="dark:bg-slate-900">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <Tooltip content="Counter assigned by your Administrator (Read-Only)" side="bottom">
+              <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1 text-xs border border-surface-border text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 select-none">
+                <Monitor className="h-3.5 w-3.5 text-slate-400" />
+                <span className="font-semibold">{activeCounterName}</span>
+                <Lock className="h-3 w-3 text-slate-400" />
+              </div>
+            </Tooltip>
+          )}
 
           {/* Cloud Sync Button */}
           <Tooltip content="Sync Local SQLite with Supabase Cloud" side="bottom">

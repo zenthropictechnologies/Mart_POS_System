@@ -75,6 +75,8 @@ export const useUsersStore = create<UsersState>((set, get) => ({
               username: res.data.username,
               full_name: res.data.full_name,
               role: res.data.role,
+              allowed_modules: input.allowed_modules ?? ['*'],
+              assigned_counter: input.role === 'cashier' ? (input.assigned_counter || 'counter-1') : 'counter-1',
               is_active: true,
             }),
           });
@@ -115,13 +117,40 @@ export const useUsersStore = create<UsersState>((set, get) => ({
     if (!window.martpos) return false;
     const res = await window.martpos.users.updatePermissions(userId, allowedModules);
     if (res.success) {
+      const targetUser = get().users.find((u) => u.id === userId);
       const currentAuthUser = useAuthStore.getState().currentUser;
       if (currentAuthUser && currentAuthUser.id === userId) {
         showToast('success', 'Screen access permissions saved successfully');
       } else {
-        const targetUser = get().users.find((u) => u.id === userId);
         const name = targetUser ? `@${targetUser.username}` : 'User';
         showToast('success', `Permissions updated. ${name} will see these changes the next time they log in.`);
+      }
+      // Best-effort sync org-scoped permissions to Supabase org_staff
+      try {
+        const orgId = localStorage.getItem('martpos_desktop_org_id') || '';
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (targetUser && uuidRegex.test(orgId)) {
+          const sbUrl = 'https://ecyaycxviwoiguugvbqr.supabase.co';
+          const sbAnon =
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjeWF5Y3h2aXdvaWd1dWd2YnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTMwMjgsImV4cCI6MjExMTY4OTAyOH0.Y3DRD-vSaK6iJpSoEpnm2ZwxNOpflDjp7WBFLTZBL2o';
+          void fetch(
+            `${sbUrl}/rest/v1/org_staff?org_id=eq.${encodeURIComponent(orgId)}&username=eq.${encodeURIComponent(targetUser.username.toLowerCase())}`,
+            {
+              method: 'PATCH',
+              headers: {
+                apikey: sbAnon,
+                Authorization: `Bearer ${sbAnon}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                allowed_modules: allowedModules,
+                updated_at: new Date().toISOString(),
+              }),
+            },
+          );
+        }
+      } catch {
+        // Offline — SQLite remains source of truth
       }
       void get().loadUsers();
       return true;

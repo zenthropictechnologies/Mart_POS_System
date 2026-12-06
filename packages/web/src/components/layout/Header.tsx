@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AppInfo } from '@shared/types/app';
 import { NAV_SECTIONS, ALL_NAV_ITEMS } from '@shared/constants/app';
-import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun } from 'lucide-react';
+import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, Lock } from 'lucide-react';
 import { Tooltip } from '@renderer/components/ui/Tooltip';
 import { useAuthStore } from '@renderer/stores/authStore';
 import { useThemeStore } from '@renderer/stores/themeStore';
@@ -28,6 +28,23 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
   } = useAuthStore();
   const { status: licenseStatus, openActivationModal } = useLicensingStore();
   const { mode, setMode } = useThemeStore();
+  const maxCounters = (currentUser as { maxCounters?: number } | null)?.maxCounters ?? 1;
+  const assignedCounter =
+    (currentUser as { assigned_counter?: string } | null)?.assigned_counter || 'counter-1';
+  const [webCounter, setWebCounter] = useState<string>(() => {
+    try {
+      return localStorage.getItem('martpos_web_counter_id') || assignedCounter;
+    } catch {
+      return assignedCounter;
+    }
+  });
+  const counterOptions = Array.from({ length: Math.max(1, maxCounters) }, (_, i) => ({
+    id: `counter-${i + 1}`,
+    name: i === 0 ? 'Counter 1 (Main)' : `Counter ${i + 1}`,
+  }));
+  const activeCounterLabel =
+    counterOptions.find((c) => c.id === (currentUser?.role === 'admin' ? webCounter : assignedCounter))
+      ?.name ?? `Counter ${assignedCounter.replace('counter-', '')}`;
 
   useEffect(() => {
     const updateTime = (): void => {
@@ -90,8 +107,42 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
           </div>
         </div>
 
-        {/* Right side: Live clock, theme toggle, notifications, license badge, user, version info */}
+        {/* Right side: Counter badge, Live clock, theme toggle, notifications, license badge, user, version info */}
         <div className="flex items-center gap-3">
+          {/* Counter Selector (Admin editable; non-admin read-only) */}
+          {currentUser?.role === 'admin' ? (
+            <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1 text-xs border border-surface-border dark:bg-slate-800 dark:border-slate-700">
+              <Monitor className="h-3.5 w-3.5 text-emerald-500" />
+              <select
+                value={webCounter}
+                onChange={(e) => {
+                  setWebCounter(e.target.value);
+                  try {
+                    localStorage.setItem('martpos_web_counter_id', e.target.value);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                aria-label="Active POS Counter"
+                className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {counterOptions.map((c) => (
+                  <option key={c.id} value={c.id} className="dark:bg-slate-900">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <Tooltip content="Counter assigned by your Administrator (Read-Only)" side="bottom">
+              <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1 text-xs border border-surface-border text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 select-none">
+                <Monitor className="h-3.5 w-3.5 text-slate-400" />
+                <span className="font-semibold">{activeCounterLabel}</span>
+                <Lock className="h-3 w-3 text-slate-400" />
+              </div>
+            </Tooltip>
+          )}
+
           {/* Live clock */}
           <div className="hidden sm:flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1 text-xs font-mono text-slate-600 border border-surface-border dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300">
             <Clock className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />

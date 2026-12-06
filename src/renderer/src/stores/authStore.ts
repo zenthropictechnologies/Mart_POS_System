@@ -103,8 +103,43 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (typeof window !== 'undefined' && window.location.hash && window.location.hash !== '#/') {
           window.location.hash = '#/';
         }
-        set({ currentUser: res.data, isAuthenticated: true, error: null });
-        showToast('success', `Welcome back, ${res.data.full_name}!`);
+        // Best-effort pull org-isolated permissions & assigned_counter from Supabase org_staff
+        let mergedUser: PublicUser = res.data;
+        try {
+          const orgId = localStorage.getItem('martpos_desktop_org_id') || '';
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          if (uuidRegex.test(orgId)) {
+            const sbUrl = 'https://ecyaycxviwoiguugvbqr.supabase.co';
+            const sbAnon =
+              'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjeWF5Y3h2aXdvaWd1dWd2YnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTMwMjgsImV4cCI6MjExMTY4OTAyOH0.Y3DRD-vSaK6iJpSoEpnm2ZwxNOpflDjp7WBFLTZBL2o';
+            const staffRes = await fetch(
+              `${sbUrl}/rest/v1/org_staff?select=allowed_modules,assigned_counter&org_id=eq.${encodeURIComponent(orgId)}&username=eq.${encodeURIComponent(res.data.username.toLowerCase())}&limit=1`,
+              { headers: { apikey: sbAnon, Authorization: `Bearer ${sbAnon}` } },
+            );
+            if (staffRes.ok) {
+              const rows = (await staffRes.json()) as Array<{
+                allowed_modules?: string[];
+                assigned_counter?: string;
+              }>;
+              if (rows[0]) {
+                mergedUser = {
+                  ...mergedUser,
+                  allowed_modules: Array.isArray(rows[0].allowed_modules)
+                    ? rows[0].allowed_modules
+                    : mergedUser.allowed_modules,
+                  assigned_counter: rows[0].assigned_counter ?? mergedUser.assigned_counter,
+                };
+                if (mergedUser.role === 'cashier' && rows[0].assigned_counter) {
+                  localStorage.setItem('martpos_desktop_counter_id', rows[0].assigned_counter);
+                }
+              }
+            }
+          }
+        } catch {
+          // Offline fallback to SQLite permissions
+        }
+        set({ currentUser: mergedUser, isAuthenticated: true, error: null });
+        showToast('success', `Welcome back, ${mergedUser.full_name}!`);
         return true;
       }
 

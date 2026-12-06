@@ -169,6 +169,7 @@ export interface PublicUser {
   is_active: boolean;
   requires_password_change?: boolean;
   allowed_modules?: string[];
+  assigned_counter?: string;
   created_at: string;
   updated_at: string;
 }
@@ -200,6 +201,7 @@ export interface CreateUserInput {
   full_name: string;
   role: UserRole;
   allowed_modules?: string[];
+  assigned_counter?: string;
 }
 
 export interface UpdateUserInput {
@@ -207,6 +209,7 @@ export interface UpdateUserInput {
   full_name?: string;
   role?: UserRole;
   is_active?: boolean;
+  assigned_counter?: string;
 }
 
 export interface UpdateUserPermissionsInput {

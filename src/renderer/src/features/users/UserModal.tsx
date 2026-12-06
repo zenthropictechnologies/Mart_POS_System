@@ -22,6 +22,7 @@ export function UserModal({
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<UserRole>('cashier');
+  const [assignedCounter, setAssignedCounter] = useState('counter-1');
   const [isActive, setIsActive] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,12 +35,14 @@ export function UserModal({
         setPassword('');
         setFullName(userToEdit.full_name);
         setRole(userToEdit.role);
+        setAssignedCounter(userToEdit.assigned_counter || 'counter-1');
         setIsActive(userToEdit.is_active);
       } else {
         setUsername('');
         setPassword('');
         setFullName('');
         setRole('cashier');
+        setAssignedCounter('counter-1');
         setIsActive(true);
       }
       setError(null);
@@ -68,6 +71,7 @@ export function UserModal({
           full_name: fullName.trim(),
           role,
           is_active: isActive,
+          assigned_counter: role === 'cashier' ? assignedCounter : undefined,
         });
         if (success) {
           onClose();
@@ -80,6 +84,7 @@ export function UserModal({
           password,
           full_name: fullName.trim(),
           role,
+          assigned_counter: role === 'cashier' ? assignedCounter : undefined,
         });
         if (created) {
           onClose();
@@ -164,6 +169,26 @@ export function UserModal({
             ]}
           />
         </div>
+
+        {role === 'cashier' && (
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Assigned Counter Number (Cashier Only) *
+            </label>
+            <Select
+              value={assignedCounter}
+              onChange={(e) => setAssignedCounter(e.target.value)}
+              options={[
+                { value: 'counter-1', label: 'Counter 1 (Main)' },
+                { value: 'counter-2', label: 'Counter 2 (Express)' },
+                { value: 'counter-3', label: 'Counter 3 (Wholesale)' },
+                { value: 'counter-4', label: 'Counter 4 (Back Office)' },
+                { value: 'counter-5', label: 'Counter 5' },
+                { value: 'counter-6', label: 'Counter 6' },
+              ]}
+            />
+          </div>
+        )}
 
         {userToEdit && (
           <div className="flex items-center gap-2 pt-2">

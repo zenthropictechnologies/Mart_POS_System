@@ -1441,6 +1441,7 @@ export function initMartposWebAdapter(): MartposApi {
           role: input.role,
           is_active: true,
           allowed_modules: input.allowed_modules ?? ['*'],
+          assigned_counter: input.role === 'cashier' ? (input.assigned_counter || 'counter-1') : undefined,
           created_at: now,
           updated_at: now,
         };
@@ -1463,6 +1464,7 @@ export function initMartposWebAdapter(): MartposApi {
             fullName: newUser.full_name,
             password: input.password,
             role: newUser.role,
+            assigned_counter: newUser.assigned_counter,
             createdAt: now,
           });
           localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
@@ -1493,7 +1495,15 @@ export function initMartposWebAdapter(): MartposApi {
               if (!resolvedOrgId) return;
               await Promise.all([
                 sb.from('org_staff').upsert(
-                  { org_id: resolvedOrgId, username: cleanUsername, full_name: newUser.full_name, role: newUser.role, is_active: true },
+                  {
+                    org_id: resolvedOrgId,
+                    username: cleanUsername,
+                    full_name: newUser.full_name,
+                    role: newUser.role,
+                    allowed_modules: newUser.allowed_modules ?? ['*'],
+                    assigned_counter: newUser.assigned_counter ?? 'counter-1',
+                    is_active: true,
+                  },
                   { onConflict: 'org_id,username' },
                 ),
                 sb.from('audit_logs').insert({
@@ -1585,6 +1595,19 @@ export function initMartposWebAdapter(): MartposApi {
             }
           }
           localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
+
+          // Best-effort sync of org-scoped allowed_modules to Supabase org_staff
+          const sb = getSupabase();
+          if (sb && curOrgId) {
+            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            if (uuidRegex.test(curOrgId)) {
+              void sb
+                .from('org_staff')
+                .update({ allowed_modules, updated_at: new Date().toISOString() })
+                .eq('org_id', curOrgId)
+                .eq('username', updatedUser.username.toLowerCase());
+            }
+          }
         } catch {
           // ignore
         }
