@@ -30,8 +30,12 @@ export function LoginPage(): React.JSX.Element {
 
   const handleSubmit = async (e: React.SyntheticEvent): Promise<void> => {
     e.preventDefault();
-    if (!username.trim() || !password) return;
-    await login({ username, password, orgName: orgName.trim() || storeName, role: selectedRole });
+    await login({
+      username: username.trim(),
+      password,
+      orgName: orgName.trim(),
+      role: selectedRole,
+    });
   };
 
   return (

@@ -57,13 +57,52 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (input) => {
     if (!window.martpos) return false;
+    const cleanOrg = (input.orgName ?? '').trim();
+    const cleanUser = input.username.trim();
+    if (!cleanOrg) {
+      const msg = 'Please enter your Organization Name.';
+      set({ error: msg, isAuthenticated: false });
+      showToast('error', msg);
+      return false;
+    }
+    if (!cleanUser || !input.password) {
+      const msg = 'Please enter both username and password.';
+      set({ error: msg, isAuthenticated: false });
+      showToast('error', msg);
+      return false;
+    }
+
     set({ isLoading: true, error: null });
     try {
+      // 1. Validate Organization Name against configured store.name (if set)
+      const settingsRes = await window.martpos.settings.getAll();
+      if (settingsRes.success) {
+        const rawStore = (settingsRes.data as Record<string, unknown>)['store.name'];
+        const configuredStore = typeof rawStore === 'string' ? rawStore.trim() : '';
+        if (configuredStore && configuredStore.toLowerCase() !== cleanOrg.toLowerCase()) {
+          const msg = 'Invalid organization name. Please enter your registered store name.';
+          set({ error: msg, isAuthenticated: false });
+          showToast('error', msg);
+          return false;
+        }
+      }
+
       const res = await window.martpos.auth.login({
-        username: input.username,
+        username: cleanUser,
         password: input.password,
       });
       if (res.success) {
+        // 2. Strict Role Validation
+        if (input.role && res.data.role !== input.role) {
+          await window.martpos.auth.logout();
+          const msg = 'Please select your correct role.';
+          set({ currentUser: null, error: msg, isAuthenticated: false });
+          showToast('error', msg);
+          return false;
+        }
+        if (typeof window !== 'undefined' && window.location.hash && window.location.hash !== '#/') {
+          window.location.hash = '#/';
+        }
         set({ currentUser: res.data, isAuthenticated: true, error: null });
         showToast('success', `Welcome back, ${res.data.full_name}!`);
         return true;
@@ -151,6 +190,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       await window.martpos.auth.logout();
+      if (typeof window !== 'undefined') {
+        window.location.hash = '#/';
+      }
       set({ currentUser: null, isAuthenticated: false, error: null, isLogoutModalOpen: false });
       showToast('info', 'You have been logged out.');
     } finally {

@@ -454,30 +454,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const cleanOrg = orgName.trim();
     const cleanUser = username.trim().toLowerCase();
 
-    if (!cleanOrg || !cleanUser || !password) {
-      return { success: false, error: 'Organization name, username, and password are required.' };
+    if (!cleanOrg) {
+      return { success: false, error: 'Please enter your Organization Name.' };
+    }
+    if (!cleanUser || !password) {
+      return { success: false, error: 'Please enter both username and password.' };
     }
 
     // 1. Check org-scoped staff accounts created by Org Admin
     const staff = getStoredStaff();
-    const match = staff.find(
+    const userInOrg = staff.find(
       (s) =>
         s.orgName.toLowerCase() === cleanOrg.toLowerCase() &&
-        s.username.toLowerCase() === cleanUser &&
-        s.password === password &&
-        s.role === role,
+        s.username.toLowerCase() === cleanUser,
     );
 
-    if (match) {
+    if (userInOrg) {
+      if (userInOrg.password !== password) {
+        return { success: false, error: 'Incorrect password. Please try again.' };
+      }
+      if (userInOrg.role !== role) {
+        return { success: false, error: 'Please select your correct role.' };
+      }
       const webUser: WebUser = {
-        id: match.id,
-        orgId: match.orgId,
-        username: match.username,
-        fullName: match.fullName,
-        full_name: match.fullName,
-        storeName: match.orgName,
-        role: match.role,
-        allowed_modules: match.allowed_modules,
+        id: userInOrg.id,
+        orgId: userInOrg.orgId,
+        username: userInOrg.username,
+        fullName: userInOrg.fullName,
+        full_name: userInOrg.fullName,
+        storeName: userInOrg.orgName,
+        role: userInOrg.role,
+        allowed_modules: userInOrg.allowed_modules,
       };
       const token = `zent_role_${Date.now()}`;
       localStorage.setItem('martpos_token', token);
@@ -487,12 +494,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const sbLogin = getSupabase();
       if (sbLogin && isSupabaseConfigured) {
         void sbLogin.from('audit_logs').insert({
-          org_id: match.orgId,
-          org_name: match.orgName,
-          actor: match.username,
-          actor_role: match.role,
+          org_id: userInOrg.orgId,
+          org_name: userInOrg.orgName,
+          actor: userInOrg.username,
+          actor_role: userInOrg.role,
           action: 'USER_LOGIN',
-          details: `Role=${match.role} logged in`,
+          details: `Role=${userInOrg.role} logged in`,
           client_type: 'web',
         });
       }
@@ -502,40 +509,57 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     // 2. Try Supabase Auth if Admin is logging in with email
     const sb = getSupabase();
-    if (sb && role === 'admin' && cleanUser.includes('@')) {
+    if (sb && cleanUser.includes('@')) {
       try {
         const { data, error } = await sb.auth.signInWithPassword({ email: cleanUser, password });
-        if (!error && data.user && data.session) {
-          const { data: orgRow } = await sb
-            .from('organizations')
-            .select('id, name')
-            .ilike('name', cleanOrg)
-            .maybeSingle();
-
-          const fullName = (data.user.user_metadata?.full_name as string | undefined) ?? cleanUser;
-          const webUser: WebUser = {
-            id: data.user.id,
-            supabaseId: data.user.id,
-            orgId: (orgRow?.id as string | undefined) ?? `org_${cleanOrg.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-            username: cleanUser,
-            fullName,
-            full_name: fullName,
-            storeName: (orgRow?.name as string | undefined) ?? cleanOrg,
-            role: 'admin',
-          };
-          localStorage.setItem('martpos_token', data.session.access_token);
-          localStorage.setItem('martpos_user', JSON.stringify(webUser));
-          set({ user: webUser, currentUser: webUser, token: data.session.access_token, isAuthenticated: true });
-          return { success: true };
+        if (error || !data.user || !data.session) {
+          return { success: false, error: 'Invalid username or password.' };
         }
+        if (role !== 'admin') {
+          await sb.auth.signOut();
+          return { success: false, error: 'Please select your correct role.' };
+        }
+
+        const { data: orgRow } = await sb
+          .from('organizations')
+          .select('id, name, owner_id, owner_email')
+          .ilike('name', cleanOrg)
+          .maybeSingle();
+
+        const emailMatches = (orgRow?.owner_email as string | undefined)?.toLowerCase() === cleanUser;
+        const ownerMatches = orgRow?.owner_id === data.user.id;
+        if (!orgRow || (!emailMatches && !ownerMatches)) {
+          await sb.auth.signOut();
+          return { success: false, error: 'Invalid organization name for this account.' };
+        }
+
+        const fullName = (data.user.user_metadata?.full_name as string | undefined) ?? cleanUser;
+        const webUser: WebUser = {
+          id: data.user.id,
+          supabaseId: data.user.id,
+          orgId: orgRow.id as string,
+          username: cleanUser,
+          fullName,
+          full_name: fullName,
+          storeName: orgRow.name as string,
+          role: 'admin',
+        };
+        localStorage.setItem('martpos_token', data.session.access_token);
+        localStorage.setItem('martpos_user', JSON.stringify(webUser));
+        set({ user: webUser, currentUser: webUser, token: data.session.access_token, isAuthenticated: true });
+        return { success: true };
       } catch {
         // continue
       }
     }
 
+    if (staff.some((s) => s.username.toLowerCase() === cleanUser)) {
+      return { success: false, error: 'Invalid organization name. Please check your store name.' };
+    }
+
     return {
       success: false,
-      error: 'Invalid organization name, role, username, or password. Please verify your credentials.',
+      error: 'Invalid username or password. Please verify your credentials.',
     };
   },
 
