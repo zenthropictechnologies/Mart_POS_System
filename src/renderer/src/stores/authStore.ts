@@ -7,6 +7,7 @@ import type {
 } from '@shared/types/auth';
 import { hasPermission as checkRolePermission, MODULE_ACCESS } from '@shared/types/auth';
 import { showToast } from '@renderer/components/ui/Toast';
+import { claimDesktopOrgSession, releaseDesktopOrgSession } from '@renderer/lib/sessionLock';
 
 interface AuthState {
   currentUser: PublicUser | null;
@@ -138,6 +139,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         } catch {
           // Offline fallback to SQLite permissions
         }
+        // Package-aware concurrent session lock across Web & Desktop (skipped for offline_single / local-only mode)
+        const activeOrgId = localStorage.getItem('martpos_desktop_org_id') || '';
+        const activePlan = localStorage.getItem('martpos_desktop_plan') || '';
+        if (activePlan !== 'offline_single' && activeOrgId) {
+          const lockRes = await claimDesktopOrgSession({
+            orgId: activeOrgId,
+            username: mergedUser.username,
+            role: mergedUser.role,
+            counterCode: mergedUser.assigned_counter || 'counter-1',
+          });
+          if (!lockRes.allowed) {
+            await window.martpos.auth.logout();
+            const msg = lockRes.error || 'Concurrent session limit reached for your package.';
+            set({ currentUser: null, error: msg, isAuthenticated: false });
+            showToast('error', msg);
+            return false;
+          }
+        }
         set({ currentUser: mergedUser, isAuthenticated: true, error: null });
         showToast('success', `Welcome back, ${mergedUser.full_name}!`);
         return true;
@@ -224,6 +243,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!window.martpos) return;
     set({ isLoading: true });
     try {
+      await releaseDesktopOrgSession();
       await window.martpos.auth.logout();
       if (typeof window !== 'undefined') {
         window.location.hash = '#/';

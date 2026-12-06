@@ -4,6 +4,7 @@
 
 import { create } from 'zustand';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { claimOrgSession, releaseOrgSession } from '@/lib/sessionLock';
 import { ENV_CONFIG } from '@/config/env';
 import type { BillingCycle, PaymentProvider, PlanId } from '@shared/constants/plans';
 
@@ -504,6 +505,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
       }
 
+      // Package-aware concurrent session lock (e.g. single counter = 1 active session across Web & Desktop)
+      const lockRes = await claimOrgSession({
+        orgId: userInOrg.orgId,
+        username: userInOrg.username,
+        role: userInOrg.role,
+        counterCode: latestCounter || 'counter-1',
+      });
+      if (!lockRes.allowed) {
+        return { success: false, error: lockRes.error || 'Concurrent session limit reached for your plan.' };
+      }
+
       const webUser: WebUser = {
         id: userInOrg.id,
         orgId: userInOrg.orgId,
@@ -559,6 +571,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (!orgRow || (!emailMatches && !ownerMatches)) {
           await sb.auth.signOut();
           return { success: false, error: 'Invalid organization name for this account.' };
+        }
+
+        const lockRes = await claimOrgSession({
+          orgId: orgRow.id as string,
+          username: cleanUser,
+          role: 'admin',
+        });
+        if (!lockRes.allowed) {
+          await sb.auth.signOut();
+          return { success: false, error: lockRes.error || 'Concurrent session limit reached for your plan.' };
         }
 
         const fullName = (data.user.user_metadata?.full_name as string | undefined) ?? cleanUser;
@@ -629,6 +651,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    await releaseOrgSession();
     const sb = getSupabase();
     if (sb) {
       try {
