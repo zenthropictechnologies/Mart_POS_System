@@ -24,7 +24,7 @@ export function WarehouseDownloadDesktopModal({
         `Zenthropic Technologies — ${appName} installer placeholder.\n` +
           `Version: ${version}\n` +
           `Offline-first WMS Desktop with warehouse.db SQLite engine.\n` +
-          `Repository: https://github.com/MubeenQazi6/Mart_POS_System`,
+          `Repository: https://github.com/zenthropictechnologies/Mart_POS_System`,
       ],
       { type: 'application/octet-stream' }
     );

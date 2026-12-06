@@ -18,8 +18,8 @@ export function DownloadDesktopModal({
   if (!isOpen) return null;
 
   const releaseDownloadUrl =
-    'https://github.com/MubeenQazi6/Mart_POS_System/releases/download/v0.1.0/MARTPOS.Setup.0.1.0.exe';
-  const releasesPageUrl = 'https://github.com/MubeenQazi6/Mart_POS_System/releases';
+    'https://github.com/zenthropictechnologies/Mart_POS_System/releases/download/v0.1.0/MARTPOS.Setup.0.1.0.exe';
+  const releasesPageUrl = 'https://github.com/zenthropictechnologies/Mart_POS_System/releases';
 
   const handleDownload = (): void => {
     const a = document.createElement('a');

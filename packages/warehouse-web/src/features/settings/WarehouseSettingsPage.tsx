@@ -120,7 +120,7 @@ export function WarehouseSettingsPage(): React.JSX.Element {
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-900 text-xs font-mono">
                 <div className="text-slate-400">
-                  Instance ID: <span className="text-slate-200">mydhyrxkhoqodprnxijv</span>
+                  Instance ID: <span className="text-slate-200">vnldxcoskjjlvgsrzobc</span>
                 </div>
                 <div className="text-slate-400">
                   Desktop DB: <span className="text-cyan-300">warehouse.db (WAL enabled)</span>

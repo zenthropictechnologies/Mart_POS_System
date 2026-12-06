@@ -3,9 +3,9 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const DEFAULT_SUPABASE_URL = 'https://mydhyrxkhoqodprnxijv.supabase.co';
+const DEFAULT_SUPABASE_URL = 'https://vnldxcoskjjlvgsrzobc.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im15ZGh5cnhraG9xb2Rwcm54aWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMDY1ODgsImV4cCI6MjEwNjY4MjU4OH0.Oq_a5hscbVqnY2wEug5sZGCBluRTeh2A7WZLj0ixFOM';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZubGR4Y29za2pqbHZnc3J6b2JjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyODA5ODEsImV4cCI6MjExMTg1Njk4MX0.z_PWMjrUqFLJH9q1t3PqTt7iasIXqTqlVwRbUPP90Ao';
 
 const supabaseUrl = process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL;
 const supabaseKey =

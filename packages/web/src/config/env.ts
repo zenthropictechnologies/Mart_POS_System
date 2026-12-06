@@ -31,12 +31,12 @@ if (rawEnv.includes('prod')) {
   currentEnv = 'uat';
 }
 
-const PRD_SUPABASE_URL = 'https://ecyaycxviwoiguugvbqr.supabase.co';
+const PRD_SUPABASE_URL = 'https://qgjlslimzuwhltuyjdya.supabase.co';
 const PRD_SUPABASE_ANON =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjeWF5Y3h2aXdvaWd1dWd2YnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTMwMjgsImV4cCI6MjExMTY4OTAyOH0.Y3DRD-vSaK6iJpSoEpnm2ZwxNOpflDjp7WBFLTZBL2o';
-const UAT_SUPABASE_URL = 'https://mydhyrxkhoqodprnxijv.supabase.co';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnamxzbGltenV3aGx0dXlqZHlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDA4MTIsImV4cCI6MjExMjExNjgxMn0.zVnLzWKm2X4NSzv7QIUgPq5Yy2hXZCh4Novgv5q5_L4';
+const UAT_SUPABASE_URL = 'https://vnldxcoskjjlvgsrzobc.supabase.co';
 const UAT_SUPABASE_ANON =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im15ZGh5cnhraG9xb2Rwcm54aWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMDY1ODgsImV4cCI6MjEwNjY4MjU4OH0.Oq_a5hscbVqnY2wEug5sZGCBluRTeh2A7WZLj0ixFOM';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZubGR4Y29za2pqbHZnc3J6b2JjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyODA5ODEsImV4cCI6MjExMTg1Njk4MX0.z_PWMjrUqFLJH9q1t3PqTt7iasIXqTqlVwRbUPP90Ao';
 
 export const ENV_CONFIG: EnvConfig = {
   env: currentEnv,

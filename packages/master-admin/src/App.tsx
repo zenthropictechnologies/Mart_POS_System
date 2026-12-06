@@ -32,13 +32,13 @@ import { MASTER_NAV_GROUPS, type SubModuleId } from './config/navigation';
 const ENVS = {
   uat: {
     label: 'UAT (Testing)',
-    url: 'https://mydhyrxkhoqodprnxijv.supabase.co',
-    anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im15ZGh5cnhraG9xb2Rwcm54aWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMDY1ODgsImV4cCI6MjEwNjY4MjU4OH0.Oq_a5hscbVqnY2wEug5sZGCBluRTeh2A7WZLj0ixFOM',
+    url: 'https://vnldxcoskjjlvgsrzobc.supabase.co',
+    anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZubGR4Y29za2pqbHZnc3J6b2JjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyODA5ODEsImV4cCI6MjExMTg1Njk4MX0.z_PWMjrUqFLJH9q1t3PqTt7iasIXqTqlVwRbUPP90Ao',
   },
   prd: {
     label: 'PRD (Live Users)',
-    url: 'https://ecyaycxviwoiguugvbqr.supabase.co',
-    anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjeWF5Y3h2aXdvaWd1dWd2YnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTMwMjgsImV4cCI6MjExMTY4OTAyOH0.Y3DRD-vSaK6iJpSoEpnm2ZwxNOpflDjp7WBFLTZBL2o',
+    url: 'https://qgjlslimzuwhltuyjdya.supabase.co',
+    anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnamxzbGltenV3aGx0dXlqZHlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDA4MTIsImV4cCI6MjExMjExNjgxMn0.zVnLzWKm2X4NSzv7QIUgPq5Yy2hXZCh4Novgv5q5_L4',
   },
 } as const;
 

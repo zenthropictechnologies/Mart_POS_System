@@ -109,9 +109,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           const orgId = localStorage.getItem('martpos_desktop_org_id') || '';
           const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
           if (uuidRegex.test(orgId)) {
-            const sbUrl = 'https://ecyaycxviwoiguugvbqr.supabase.co';
+            const sbUrl = 'https://qgjlslimzuwhltuyjdya.supabase.co';
             const sbAnon =
-              'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjeWF5Y3h2aXdvaWd1dWd2YnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMTMwMjgsImV4cCI6MjExMTY4OTAyOH0.Y3DRD-vSaK6iJpSoEpnm2ZwxNOpflDjp7WBFLTZBL2o';
+              'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnamxzbGltenV3aGx0dXlqZHlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDA4MTIsImV4cCI6MjExMjExNjgxMn0.zVnLzWKm2X4NSzv7QIUgPq5Yy2hXZCh4Novgv5q5_L4';
             const staffRes = await fetch(
               `${sbUrl}/rest/v1/org_staff?select=allowed_modules,assigned_counter&org_id=eq.${encodeURIComponent(orgId)}&username=eq.${encodeURIComponent(res.data.username.toLowerCase())}&limit=1`,
               { headers: { apikey: sbAnon, Authorization: `Bearer ${sbAnon}` } },
