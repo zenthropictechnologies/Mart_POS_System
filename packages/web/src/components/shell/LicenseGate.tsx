@@ -3,6 +3,8 @@ import { AlertTriangle, KeyRound, Lock, LogOut, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ENV_CONFIG } from '@/config/env';
+import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
+import type { PlanId } from '@shared/constants/plans';
 
 interface LicenseCheckState {
   checking: boolean;
@@ -24,6 +26,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
   const [keyInput, setKeyInput] = useState('');
   const [keyError, setKeyError] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
+  const [showRenewalPortal, setShowRenewalPortal] = useState(false);
 
   const checkLicense = async (): Promise<void> => {
     if (!currentUser) {
@@ -160,6 +163,23 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
   };
 
   if (state.locked) {
+    if (showRenewalPortal) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+          <LicenseRenewalPortal
+            defaultOrgName={currentUser?.storeName || ''}
+            defaultEmail={currentUser?.username || ''}
+            defaultPlan={(state.plan as PlanId) || 'offline_single'}
+            onBack={() => setShowRenewalPortal(false)}
+            onSuccess={() => {
+              setShowRenewalPortal(false);
+              void checkLicense();
+            }}
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-slate-900">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl p-7 space-y-5">
@@ -204,6 +224,13 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
               className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm"
             >
               {activating ? 'Verifying Signature...' : 'Activate License Key'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRenewalPortal(true)}
+              className="w-full py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 font-bold text-xs"
+            >
+              Renew License / Upgrade Package & Restore DB
             </button>
           </form>
 

@@ -24,6 +24,7 @@ import {
   CreditCard,
   KeyRound,
 } from 'lucide-react';
+import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 
 interface LoginPageProps {
   onBack?: () => void;
@@ -38,7 +39,7 @@ const ROLE_OPTIONS: Array<{ id: StaffRole; label: string; desc: string }> = [
 
 export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [mode, setMode] = useState<'signin' | 'register' | 'renew'>('signin');
   const [regStep, setRegStep] = useState<'details' | 'plan' | 'otp'>('details');
 
   // Sign In fields (Role-based, zero pre-filled demo data)
@@ -625,13 +626,26 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
           </form>
         )}
 
+        {mode === 'renew' && (
+          <LicenseRenewalPortal
+            onBack={() => setMode('signin')}
+            onSuccess={() => setMode('signin')}
+          />
+        )}
+
         {/* Footer */}
-        <div className={`mt-6 pt-4 border-t flex items-center justify-between text-[11px] ${isLight ? 'border-slate-200 text-slate-500' : 'border-slate-800 text-slate-400'}`}>
+        <div className={`mt-6 pt-4 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${isLight ? 'border-slate-200 text-slate-500' : 'border-slate-800 text-slate-400'}`}>
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
             Tenant-Isolated & Encrypted
           </span>
-          <span>Powered by Zenthropic Technologies</span>
+          <button
+            type="button"
+            onClick={() => setMode(mode === 'renew' ? 'signin' : 'renew')}
+            className="text-amber-600 hover:text-amber-500 font-bold"
+          >
+            {mode === 'renew' ? 'Back to Sign In' : 'Renew / Upgrade Offline License →'}
+          </button>
         </div>
       </div>
     </div>
