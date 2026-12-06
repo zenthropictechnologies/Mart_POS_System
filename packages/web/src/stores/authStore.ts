@@ -1,0 +1,592 @@
+/**
+ * Auth Store — MartPOS Cloud (Organization + Role-Based Auth, Zero Demo Logins)
+ */
+
+import { create } from 'zustand';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { ENV_CONFIG } from '@/config/env';
+import type { BillingCycle, PaymentProvider, PlanId } from '@shared/constants/plans';
+
+export type StaffRole = 'admin' | 'store_manager' | 'cashier' | 'finance';
+
+export interface WebUser {
+  id: number | string;
+  username: string;
+  fullName: string;
+  full_name: string;
+  storeName: string;
+  role: StaffRole;
+  orgId: string;
+  plan?: PlanId;
+  billingCycle?: BillingCycle;
+  maxCounters?: number;
+  paymentProvider?: PaymentProvider;
+  trialEndsAt?: string;
+  supabaseId?: string;
+  allowed_modules?: string[];
+}
+
+export interface StaffAccount {
+  id: string;
+  orgId: string;
+  orgName: string;
+  username: string;
+  fullName: string;
+  password: string;
+  role: StaffRole;
+  allowed_modules?: string[];
+  createdAt: string;
+}
+
+export interface RegisterOrgInput {
+  fullName: string;
+  storeName: string;
+  email: string;
+  phone?: string;
+  password: string;
+  plan: PlanId;
+  billingCycle: BillingCycle;
+  maxCounters: number;
+  paymentProvider: PaymentProvider;
+}
+
+export interface RoleLoginInput {
+  orgName: string;
+  username: string;
+  password: string;
+  role: StaffRole;
+}
+
+interface AuthState {
+  user: WebUser | null;
+  currentUser: WebUser | null;
+  token: string | null;
+  isAuthenticated: boolean;
+  isInitializing: boolean;
+  isLoading: boolean;
+  isLogoutModalOpen: boolean;
+
+  can: (permission?: string) => boolean;
+  canAccessModule: (moduleId?: string) => boolean;
+
+  initAuth: () => Promise<void>;
+  sendOtp: (target: string, channel: 'email' | 'phone') => Promise<{ success: boolean; previewCode?: string; error?: string }>;
+  verifyOtp: (target: string, code: string) => Promise<{ success: boolean; error?: string }>;
+  register: (input: RegisterOrgInput) => Promise<{ success: boolean; error?: string }>;
+  loginWithRole: (input: RoleLoginInput) => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
+  createStaffUser: (input: Omit<StaffAccount, 'id' | 'createdAt'>) => { success: boolean; error?: string };
+  listOrgStaff: (orgId: string) => StaffAccount[];
+  logout: () => Promise<void>;
+  logoutWithConfirmation: () => Promise<void>;
+  openLogoutModal: () => void;
+  closeLogoutModal: () => void;
+}
+
+const ORG_STAFF_KEY = 'martpos_org_staff_accounts';
+
+function getStoredStaff(): StaffAccount[] {
+  try {
+    const raw = localStorage.getItem(ORG_STAFF_KEY);
+    return raw ? (JSON.parse(raw) as StaffAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredStaff(list: StaffAccount[]): void {
+  localStorage.setItem(ORG_STAFF_KEY, JSON.stringify(list));
+}
+
+function makeTrialDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 7);
+  return d.toISOString();
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
+  user: null,
+  currentUser: null,
+  token: localStorage.getItem('martpos_token'),
+  isAuthenticated: false,
+  isInitializing: true,
+  isLoading: false,
+  isLogoutModalOpen: false,
+
+  can: () => true,
+  canAccessModule: (moduleId?: string) => {
+    const u = get().currentUser;
+    if (!u || !moduleId) return false;
+    if (u.role === 'admin') return true;
+    if (Array.isArray(u.allowed_modules) && u.allowed_modules.length > 0 && !u.allowed_modules.includes('*')) {
+      return u.allowed_modules.includes(moduleId);
+    }
+    if (u.role === 'store_manager') return !['users', 'audit-logs', 'settings'].includes(moduleId);
+    if (u.role === 'finance') return ['dashboard', 'inventory', 'expenses', 'cash', 'reports', 'notifications'].includes(moduleId);
+    return ['dashboard', 'pos', 'products', 'inventory', 'customers', 'returns', 'cash', 'notifications'].includes(moduleId);
+  },
+
+  openLogoutModal: () => set({ isLogoutModalOpen: true }),
+  closeLogoutModal: () => set({ isLogoutModalOpen: false }),
+  logoutWithConfirmation: async () => get().openLogoutModal(),
+
+  initAuth: async () => {
+    set({ isInitializing: true });
+    const storedToken = localStorage.getItem('martpos_token');
+    const storedUserRaw = localStorage.getItem('martpos_user');
+
+    if (storedToken && storedUserRaw) {
+      try {
+        const cachedUser = JSON.parse(storedUserRaw) as WebUser;
+        set({ user: cachedUser, currentUser: cachedUser, isAuthenticated: true, token: storedToken, isInitializing: false });
+        return;
+      } catch {
+        localStorage.removeItem('martpos_token');
+        localStorage.removeItem('martpos_user');
+      }
+    }
+
+    const sb = getSupabase();
+    if (sb) {
+      try {
+        const { data: sessionData } = await sb.auth.getSession();
+        if (sessionData.session) {
+          const sbUser = sessionData.session.user;
+          const { data: orgData } = await sb
+            .from('organizations')
+            .select('id, name')
+            .eq('owner_id', sbUser.id)
+            .maybeSingle();
+
+          const fullName = (sbUser.user_metadata?.full_name as string | undefined) ?? sbUser.email?.split('@')[0] ?? 'Owner';
+          const webUser: WebUser = {
+            id: sbUser.id,
+            supabaseId: sbUser.id,
+            username: sbUser.email ?? 'owner',
+            fullName,
+            full_name: fullName,
+            storeName: (orgData?.name as string | undefined) ?? 'Organization',
+            role: 'admin',
+            orgId: (orgData?.id as string | undefined) ?? `org_${sbUser.id.slice(0, 8)}`,
+            plan: 'single',
+            maxCounters: 1,
+            trialEndsAt: makeTrialDate(),
+          };
+          localStorage.setItem('martpos_user', JSON.stringify(webUser));
+          localStorage.setItem('martpos_token', sessionData.session.access_token);
+          set({ user: webUser, currentUser: webUser, token: sessionData.session.access_token, isAuthenticated: true, isInitializing: false });
+          return;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    set({ isAuthenticated: false, user: null, currentUser: null, token: null, isInitializing: false });
+  },
+
+  sendOtp: async (target, channel) => {
+    const cleanTarget = target.trim().toLowerCase();
+    if (!cleanTarget) return { success: false, error: 'Please enter a valid email or phone number.' };
+
+    // 1. Real Email OTP via Supabase Auth (Free, works directly from Web & Desktop)
+    const sb = getSupabase();
+    if (channel === 'email' && sb && isSupabaseConfigured) {
+      try {
+        const redirectUrl = typeof window !== 'undefined' ? window.location.origin : undefined;
+        const { error } = await sb.auth.signInWithOtp({
+          email: cleanTarget,
+          options: {
+            shouldCreateUser: true,
+            emailRedirectTo: redirectUrl,
+          },
+        });
+        if (!error) {
+          return { success: true };
+        }
+        return { success: false, error: error.message };
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'Failed to send OTP email.',
+        };
+      }
+    }
+
+    // 2. Phone / Backend API OTP
+    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
+    try {
+      const res = await fetch(`${apiBase}/api/v1/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: cleanTarget, channel }),
+      });
+      if (res.ok) {
+        return { success: true };
+      }
+    } catch {
+      // Backend offline
+    }
+
+    return {
+      success: false,
+      error:
+        channel === 'phone'
+          ? 'SMS OTP requires an SMS gateway (Twilio/Vonage). Please use "Verify via Email" to receive a real 6-digit OTP in your inbox.'
+          : 'Unable to send email OTP right now. Please check your connection and try again.',
+    };
+  },
+
+  verifyOtp: async (target, code) => {
+    const cleanTarget = target.trim().toLowerCase();
+    const cleanCode = code.trim();
+    if (cleanCode.length !== 6) {
+      return { success: false, error: 'Please enter the 6-digit verification code.' };
+    }
+
+    // 1. Verify real 6-digit Email OTP against Supabase Auth
+    const sb = getSupabase();
+    if (cleanTarget.includes('@') && sb && isSupabaseConfigured) {
+      try {
+        const { data, error } = await sb.auth.verifyOtp({
+          email: cleanTarget,
+          token: cleanCode,
+          type: 'email',
+        });
+        if (error) {
+          return { success: false, error: error.message };
+        }
+        if (data.session || data.user) {
+          return { success: true };
+        }
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'OTP verification failed.',
+        };
+      }
+    }
+
+    // 2. Backend API OTP verification
+    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
+    try {
+      const res = await fetch(`${apiBase}/api/v1/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: cleanTarget, code: cleanCode }),
+      });
+      if (res.ok) {
+        return { success: true };
+      }
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      if (errJson.error) return { success: false, error: errJson.error };
+    } catch {
+      // ignore
+    }
+
+    return { success: false, error: 'Invalid verification code. Please check and try again.' };
+  },
+
+  register: async (input) => {
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanStore = input.storeName.trim();
+    const cleanName = input.fullName.trim();
+
+    if (!cleanEmail || !cleanStore || !cleanName || input.password.length < 6) {
+      return { success: false, error: 'All organization fields and a 6+ character password are required.' };
+    }
+
+    let orgId = `org_${cleanStore.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString().slice(-4)}`;
+    let token = `zent_org_${Date.now()}`;
+
+    // 1. Register via Unified Backend Server + Supabase
+    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
+    try {
+      const res = await fetch(`${apiBase}/api/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: cleanName,
+          storeName: cleanStore,
+          email: cleanEmail,
+          phone: input.phone,
+          password: input.password,
+          plan: input.plan,
+          billingCycle: input.billingCycle,
+          maxCounters: input.maxCounters,
+          paymentProvider: input.paymentProvider,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: { token?: string; user?: { orgId?: string } } };
+        if (json.data?.user?.orgId) orgId = json.data.user.orgId;
+        if (json.data?.token) token = json.data.token;
+      }
+    } catch {
+      // Fallback to direct Supabase or local tenant creation
+    }
+
+    // 2. Persist Organization, Subscription, Counter, Staff & Audit in Supabase
+    const sb = getSupabase();
+    if (sb && isSupabaseConfigured) {
+      try {
+        let ownerUid: string | null = null;
+        const { data: userRes } = await sb.auth.getUser();
+        if (userRes.user) {
+          ownerUid = userRes.user.id;
+          await sb.auth.updateUser({
+            password: input.password,
+            data: { full_name: cleanName, store_name: cleanStore },
+          });
+        } else {
+          const redirectUrl = typeof window !== 'undefined' ? window.location.origin : undefined;
+          const { data: signUpData } = await sb.auth.signUp({
+            email: cleanEmail,
+            password: input.password,
+            options: {
+              data: { full_name: cleanName, store_name: cleanStore },
+              emailRedirectTo: redirectUrl,
+            },
+          });
+          ownerUid = signUpData.user?.id ?? null;
+        }
+
+        const { data: orgRow } = await sb
+          .from('organizations')
+          .insert({
+            name: cleanStore,
+            owner_id: ownerUid,
+            owner_email: cleanEmail,
+            contact_phone: input.phone ?? null,
+            status: 'ACTIVE',
+          })
+          .select('id')
+          .maybeSingle();
+
+        if (orgRow?.id) {
+          orgId = orgRow.id as string;
+          const trialEnds = new Date(Date.now() + 7 * 86400000).toISOString();
+          await Promise.all([
+            sb.from('subscriptions').insert({
+              org_id: orgId,
+              user_id: ownerUid,
+              system_slug: 'mart_pos',
+              plan: input.plan,
+              status: 'active',
+              trial_ends_at: trialEnds,
+              max_counters: input.maxCounters,
+            }),
+            sb.from('counters').upsert(
+              {
+                org_id: orgId,
+                counter_code: 'counter-1',
+                counter_name: 'Counter 1 (Main)',
+                counter_type: input.plan === 'offline_single' ? 'desktop' : 'web',
+                is_active: true,
+              },
+              { onConflict: 'org_id,counter_code' },
+            ),
+          ]);
+        }
+      } catch {
+        // Continue cleanly
+      }
+    }
+
+    // Save the primary Admin staff credential so they can log in via Role Login anytime
+    const staff = getStoredStaff();
+    if (!staff.some((s) => s.orgName.toLowerCase() === cleanStore.toLowerCase() && s.username.toLowerCase() === cleanEmail)) {
+      staff.push({
+        id: `stf_${Date.now()}`,
+        orgId,
+        orgName: cleanStore,
+        username: cleanEmail,
+        fullName: cleanName,
+        password: input.password,
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      });
+      saveStoredStaff(staff);
+    }
+
+    const webUser: WebUser = {
+      id: `usr_${Date.now()}`,
+      orgId,
+      username: cleanEmail,
+      fullName: cleanName,
+      full_name: cleanName,
+      storeName: cleanStore,
+      role: 'admin',
+      plan: input.plan,
+      billingCycle: input.billingCycle,
+      maxCounters: input.maxCounters,
+      paymentProvider: input.paymentProvider,
+      trialEndsAt: makeTrialDate(),
+    };
+
+    localStorage.setItem('martpos_token', token);
+    localStorage.setItem('martpos_user', JSON.stringify(webUser));
+    set({ user: webUser, currentUser: webUser, token, isAuthenticated: true });
+
+    // Best-effort sync org_staff & audit_logs to Supabase for Master Admin visibility
+    if (sb && isSupabaseConfigured) {
+      void Promise.all([
+        sb.from('org_staff').upsert(
+          { org_id: orgId, username: cleanEmail, full_name: cleanName, role: 'admin', is_active: true, last_login_at: new Date().toISOString() },
+          { onConflict: 'org_id,username' },
+        ),
+        sb.from('audit_logs').insert({
+          org_id: orgId,
+          org_name: cleanStore,
+          actor: cleanEmail,
+          actor_role: 'admin',
+          action: 'ORG_REGISTERED',
+          details: `Plan=${input.plan}, Counters=${input.maxCounters}, Payment=${input.paymentProvider}`,
+          client_type: 'web',
+        }),
+      ]);
+    }
+
+    return { success: true };
+  },
+
+  loginWithRole: async ({ orgName, username, password, role }) => {
+    const cleanOrg = orgName.trim();
+    const cleanUser = username.trim().toLowerCase();
+
+    if (!cleanOrg || !cleanUser || !password) {
+      return { success: false, error: 'Organization name, username, and password are required.' };
+    }
+
+    // 1. Check org-scoped staff accounts created by Org Admin
+    const staff = getStoredStaff();
+    const match = staff.find(
+      (s) =>
+        s.orgName.toLowerCase() === cleanOrg.toLowerCase() &&
+        s.username.toLowerCase() === cleanUser &&
+        s.password === password &&
+        s.role === role,
+    );
+
+    if (match) {
+      const webUser: WebUser = {
+        id: match.id,
+        orgId: match.orgId,
+        username: match.username,
+        fullName: match.fullName,
+        full_name: match.fullName,
+        storeName: match.orgName,
+        role: match.role,
+        allowed_modules: match.allowed_modules,
+      };
+      const token = `zent_role_${Date.now()}`;
+      localStorage.setItem('martpos_token', token);
+      localStorage.setItem('martpos_user', JSON.stringify(webUser));
+      set({ user: webUser, currentUser: webUser, token, isAuthenticated: true });
+
+      const sbLogin = getSupabase();
+      if (sbLogin && isSupabaseConfigured) {
+        void sbLogin.from('audit_logs').insert({
+          org_id: match.orgId,
+          org_name: match.orgName,
+          actor: match.username,
+          actor_role: match.role,
+          action: 'USER_LOGIN',
+          details: `Role=${match.role} logged in`,
+          client_type: 'web',
+        });
+      }
+
+      return { success: true };
+    }
+
+    // 2. Try Supabase Auth if Admin is logging in with email
+    const sb = getSupabase();
+    if (sb && role === 'admin' && cleanUser.includes('@')) {
+      try {
+        const { data, error } = await sb.auth.signInWithPassword({ email: cleanUser, password });
+        if (!error && data.user && data.session) {
+          const { data: orgRow } = await sb
+            .from('organizations')
+            .select('id, name')
+            .ilike('name', cleanOrg)
+            .maybeSingle();
+
+          const fullName = (data.user.user_metadata?.full_name as string | undefined) ?? cleanUser;
+          const webUser: WebUser = {
+            id: data.user.id,
+            supabaseId: data.user.id,
+            orgId: (orgRow?.id as string | undefined) ?? `org_${cleanOrg.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            username: cleanUser,
+            fullName,
+            full_name: fullName,
+            storeName: (orgRow?.name as string | undefined) ?? cleanOrg,
+            role: 'admin',
+          };
+          localStorage.setItem('martpos_token', data.session.access_token);
+          localStorage.setItem('martpos_user', JSON.stringify(webUser));
+          set({ user: webUser, currentUser: webUser, token: data.session.access_token, isAuthenticated: true });
+          return { success: true };
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    return {
+      success: false,
+      error: 'Invalid organization name, role, username, or password. Please verify your credentials.',
+    };
+  },
+
+  loginWithGoogle: async () => {
+    const sb = getSupabase();
+    if (sb && isSupabaseConfigured) {
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin + window.location.pathname },
+      });
+      if (!error) return { success: true };
+    }
+    return {
+      success: false,
+      error: 'Google OAuth requires configuring Google Client ID in Supabase Authentication Providers. Please register your organization with Email & OTP.',
+    };
+  },
+
+  createStaffUser: (input) => {
+    const staff = getStoredStaff();
+    const exists = staff.some(
+      (s) => s.orgId === input.orgId && s.username.toLowerCase() === input.username.trim().toLowerCase(),
+    );
+    if (exists) {
+      return { success: false, error: 'A user with this username already exists in your organization.' };
+    }
+    staff.push({
+      ...input,
+      username: input.username.trim().toLowerCase(),
+      id: `stf_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    });
+    saveStoredStaff(staff);
+    return { success: true };
+  },
+
+  listOrgStaff: (orgId) => {
+    return getStoredStaff().filter((s) => s.orgId === orgId);
+  },
+
+  logout: async () => {
+    const sb = getSupabase();
+    if (sb) {
+      try {
+        await sb.auth.signOut();
+      } catch {
+        // ignore
+      }
+    }
+    localStorage.removeItem('martpos_token');
+    localStorage.removeItem('martpos_user');
+    set({ user: null, currentUser: null, token: null, isAuthenticated: false });
+  },
+}));

@@ -1,0 +1,639 @@
+import React, { useState } from 'react';
+import { useAuthStore, type StaffRole } from '@/stores/authStore';
+import {
+  SUBSCRIPTION_PLANS,
+  PAYMENT_PROVIDERS,
+  formatPlanPrice,
+  type BillingCycle,
+  type PaymentProvider,
+  type PlanId,
+  type SupportedCurrency,
+} from '@shared/constants/plans';
+import {
+  Crown,
+  Lock,
+  User,
+  ArrowRight,
+  ShieldCheck,
+  Store,
+  Mail,
+  Phone,
+  Sun,
+  Moon,
+  CheckCircle2,
+  CreditCard,
+  KeyRound,
+} from 'lucide-react';
+
+interface LoginPageProps {
+  onBack?: () => void;
+}
+
+const ROLE_OPTIONS: Array<{ id: StaffRole; label: string; desc: string }> = [
+  { id: 'admin', label: 'Admin', desc: 'Full control & staff setup' },
+  { id: 'store_manager', label: 'Manager', desc: 'Inventory, purchases & ops' },
+  { id: 'cashier', label: 'Cashier', desc: 'POS billing & returns' },
+  { id: 'finance', label: 'Finance', desc: 'Cash, expenses & reports' },
+];
+
+export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [regStep, setRegStep] = useState<'details' | 'plan' | 'otp'>('details');
+
+  // Sign In fields (Role-based, zero pre-filled demo data)
+  const [selectedRole, setSelectedRole] = useState<StaffRole>('admin');
+  const [orgName, setOrgName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+
+  // Register Organization fields
+  const [regFullName, setRegFullName] = useState('');
+  const [regStoreName, setRegStoreName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+
+  // Plan & Payment
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>('free_trial');
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+  const [customCounters, setCustomCounters] = useState<number>(8);
+  const [currency, setCurrency] = useState<SupportedCurrency>('PKR');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('stripe');
+
+  // OTP Verification
+  const [otpChannel, setOtpChannel] = useState<'email' | 'phone'>('email');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpInfo, setOtpInfo] = useState<string | null>(null);
+
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const { loginWithRole, register, sendOtp, verifyOtp } = useAuthStore();
+
+  const isLight = theme === 'light';
+  const bgPage = isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100';
+  const bgCard = isLight
+    ? 'bg-white border-slate-200 shadow-xl shadow-slate-200/60'
+    : 'bg-slate-900 border-slate-800 shadow-2xl';
+  const inputCls = isLight
+    ? 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500'
+    : 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500';
+  const labelCls = `block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`;
+
+  const activePlanObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan)!;
+  const resolvedCounters =
+    selectedPlan === 'custom'
+      ? Math.max(8, customCounters)
+      : (activePlanObj.maxCounters ?? 1);
+
+  const handleSignIn = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await loginWithRole({
+        orgName,
+        username,
+        password,
+        role: selectedRole,
+      });
+      if (!res.success) {
+        setError(res.error ?? 'Invalid credentials.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign in failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendOtpAndContinue = async (): Promise<void> => {
+    setError(null);
+    const target = otpChannel === 'email' ? regEmail : regPhone || regEmail;
+    if (!target.trim()) {
+      setError('Please enter your email or phone number for verification.');
+      return;
+    }
+    setLoading(true);
+    const res = await sendOtp(target, otpChannel);
+    setLoading(false);
+    if (!res.success) {
+      setError(res.error ?? 'Could not send verification code.');
+      return;
+    }
+    setOtpInfo(`A 6-digit verification code has been sent to ${target}.`);
+    setRegStep('otp');
+  };
+
+  const handleCompleteRegistration = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    const target = otpChannel === 'email' ? regEmail : regPhone || regEmail;
+    const otpRes = await verifyOtp(target, otpCode);
+    if (!otpRes.success) {
+      setLoading(false);
+      setError(otpRes.error ?? 'Invalid verification code.');
+      return;
+    }
+
+    const res = await register({
+      fullName: regFullName,
+      storeName: regStoreName,
+      email: regEmail,
+      phone: regPhone,
+      password: regPassword,
+      plan: selectedPlan,
+      billingCycle,
+      maxCounters: resolvedCounters,
+      paymentProvider,
+    });
+
+    setLoading(false);
+    if (!res.success) {
+      setError(res.error ?? 'Could not complete organization registration.');
+    }
+  };
+
+  return (
+    <div className={`h-screen overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 transition-colors ${bgPage}`}>
+      <div className={`w-full ${mode === 'register' && regStep === 'plan' ? 'max-w-4xl' : 'max-w-lg'} rounded-2xl border p-6 sm:p-8 transition-all ${bgCard}`}>
+        {/* Top bar */}
+        <div className="flex items-center justify-between mb-6">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="text-xs font-semibold text-amber-600 hover:text-amber-500 transition"
+            >
+              ← Back to Overview
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setTheme(isLight ? 'dark' : 'light')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+              isLight
+                ? 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-amber-400" />}
+            {isLight ? 'Dark' : 'Light'}
+          </button>
+        </div>
+
+        {/* Brand Header */}
+        <div className="flex items-center gap-3 mb-6">
+          <div className="h-11 w-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm">
+            <Crown className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight">MartPOS Enterprise</h1>
+            <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              Multi-Counter Retail POS & Cloud Inventory
+            </p>
+          </div>
+        </div>
+
+        {/* Mode Switcher */}
+        <div className={`grid grid-cols-2 p-1 rounded-xl mb-6 ${isLight ? 'bg-slate-100' : 'bg-slate-950 border border-slate-800'}`}>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signin');
+              setError(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              mode === 'signin'
+                ? isLight
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'bg-amber-500 text-slate-950'
+                : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Sign In (Role Login)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setRegStep('details');
+              setError(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              mode === 'register'
+                ? isLight
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'bg-amber-500 text-slate-950'
+                : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Register Organization
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+            {error}
+          </div>
+        )}
+
+        {/* SIGN IN: Role Selector + Org Name + Username + Password */}
+        {mode === 'signin' && (
+          <form onSubmit={(e) => void handleSignIn(e)} className="space-y-4">
+            <div>
+              <label className={labelCls}>Select Your Role</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {ROLE_OPTIONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setSelectedRole(r.id)}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      selectedRole === r.id
+                        ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : isLight
+                          ? 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                          : 'border-slate-800 bg-slate-950 hover:bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{r.label}</div>
+                    <div className={`text-[10px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>{r.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Organization Name</label>
+              <div className="relative">
+                <Store className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="Enter your organization name"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Username or Email</label>
+              <div className="relative">
+                <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Enter your username or email"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Password</label>
+              <div className="relative">
+                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-60"
+            >
+              <span>{loading ? 'Signing In...' : `Sign In as ${ROLE_OPTIONS.find((r) => r.id === selectedRole)?.label}`}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+        )}
+
+        {/* REGISTER ORGANIZATION STEP 1: DETAILS */}
+        {mode === 'register' && regStep === 'details' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Organization / Store Name</label>
+                <div className="relative">
+                  <Store className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={regStoreName}
+                    onChange={(e) => setRegStoreName(e.target.value)}
+                    placeholder="Enter organization name"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Owner Full Name</label>
+                <div className="relative">
+                  <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={regFullName}
+                    onChange={(e) => setRegFullName(e.target.value)}
+                    placeholder="Enter full name"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Work Email</label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="owner@company.com"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Phone Number (for OTP)</label>
+                <div className="relative">
+                  <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    placeholder="+92 3XX XXXXXXX"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Admin Password (min 6 characters)</label>
+              <div className="relative">
+                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!regStoreName.trim() || !regFullName.trim() || !regEmail.trim() || regPassword.length < 6) {
+                  setError('Please fill Organization Name, Owner Name, Email, and a 6+ char password.');
+                  return;
+                }
+                setError(null);
+                setRegStep('plan');
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition"
+            >
+              <span>Next: Select Counters & Plan</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* REGISTER ORGANIZATION STEP 2: PLANS, CURRENCY & PAYMENT METHOD */}
+        {mode === 'register' && regStep === 'plan' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className={`inline-flex rounded-xl p-1 ${isLight ? 'bg-slate-100' : 'bg-slate-950 border border-slate-800'}`}>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('monthly')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${billingCycle === 'monthly' ? 'bg-amber-500 text-slate-950' : ''}`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('yearly')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${billingCycle === 'yearly' ? 'bg-amber-500 text-slate-950' : ''}`}
+                >
+                  Yearly (Save)
+                </button>
+              </div>
+
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as SupportedCurrency)}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold ${isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-slate-700 bg-slate-950 text-white'}`}
+              >
+                <option value="PKR">Currency: PKR</option>
+                <option value="USD">Currency: USD</option>
+                <option value="AED">Currency: AED</option>
+                <option value="SAR">Currency: SAR</option>
+                <option value="GBP">Currency: GBP</option>
+                <option value="EUR">Currency: EUR</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {SUBSCRIPTION_PLANS.map((plan) => {
+                const active = selectedPlan === plan.id;
+                const pricePkr = billingCycle === 'monthly' ? plan.monthlyPkr : plan.yearlyPkr;
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => setSelectedPlan(plan.id)}
+                    className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between ${
+                      active
+                        ? 'border-amber-500 ring-2 ring-amber-500/30 bg-amber-500/5'
+                        : isLight
+                          ? 'border-slate-200 hover:border-slate-300 bg-white'
+                          : 'border-slate-800 hover:border-slate-700 bg-slate-950'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold">{plan.name}</div>
+                      <div className="text-lg font-black mt-1 text-amber-600 dark:text-amber-400">
+                        {plan.id === 'free_trial' ? 'FREE' : formatPlanPrice(pricePkr, currency)}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {plan.id === 'free_trial' ? '7 days full access' : `per ${billingCycle === 'monthly' ? 'month' : 'year'}`}
+                      </div>
+                    </div>
+                    <ul className="mt-3 space-y-1 text-[11px] text-slate-500">
+                      {plan.features.slice(0, 2).map((f) => (
+                        <li key={f} className="flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedPlan === 'custom' && (
+              <div className={`p-3 rounded-xl border ${isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-slate-950'}`}>
+                <label className={labelCls}>Custom Counter Count (Minimum 8 Counters)</label>
+                <input
+                  type="number"
+                  min={8}
+                  max={500}
+                  value={customCounters}
+                  onChange={(e) => setCustomCounters(Math.max(8, Number(e.target.value) || 8))}
+                  className={inputCls.replace('pl-10', 'pl-3')}
+                />
+              </div>
+            )}
+
+            {selectedPlan !== 'free_trial' && (
+              <div>
+                <label className={labelCls}>Payment Gateway</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PAYMENT_PROVIDERS.map((prov) => (
+                    <button
+                      key={prov.id}
+                      type="button"
+                      onClick={() => setPaymentProvider(prov.id)}
+                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition ${
+                        paymentProvider === prov.id
+                          ? 'border-amber-500 bg-amber-500/10'
+                          : isLight
+                            ? 'border-slate-200 bg-white'
+                            : 'border-slate-800 bg-slate-950'
+                      }`}
+                    >
+                      <CreditCard className="h-4 w-4 text-amber-500 shrink-0" />
+                      <div>
+                        <div className="text-xs font-bold">{prov.name}</div>
+                        <div className="text-[10px] text-slate-500">{prov.subtitle}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setRegStep('details')}
+                className={`px-4 py-2.5 rounded-xl border text-xs font-bold ${isLight ? 'border-slate-300 text-slate-700' : 'border-slate-700 text-slate-300'}`}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleSendOtpAndContinue()}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition"
+              >
+                <span>{loading ? 'Sending OTP...' : 'Continue to OTP Verification'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* REGISTER ORGANIZATION STEP 3: OTP VERIFICATION */}
+        {mode === 'register' && regStep === 'otp' && (
+          <form onSubmit={(e) => void handleCompleteRegistration(e)} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+              {otpInfo || 'Enter the 6-digit verification code sent to your email or phone.'}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setOtpChannel('email')}
+                className={`flex-1 py-2 rounded-lg border text-xs font-semibold ${otpChannel === 'email' ? 'border-amber-500 bg-amber-500/10' : 'border-slate-200'}`}
+              >
+                Verify via Email
+              </button>
+              <button
+                type="button"
+                onClick={() => setOtpChannel('phone')}
+                className={`flex-1 py-2 rounded-lg border text-xs font-semibold ${otpChannel === 'phone' ? 'border-amber-500 bg-amber-500/10' : 'border-slate-200'}`}
+              >
+                Verify via Phone
+              </button>
+            </div>
+
+            <div>
+              <label className={labelCls}>6-Digit Verification Code (OTP)</label>
+              <div className="relative">
+                <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 6-digit code"
+                  className={`${inputCls} tracking-widest font-mono font-bold`}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleSendOtpAndContinue()}
+                className={`px-4 py-2.5 rounded-xl border text-xs font-semibold ${isLight ? 'border-slate-300 text-slate-700' : 'border-slate-700 text-slate-300'}`}
+              >
+                Resend OTP
+              </button>
+              <button
+                type="submit"
+                disabled={loading || otpCode.length !== 6}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition disabled:opacity-50"
+              >
+                <span>{loading ? 'Verifying...' : 'Verify & Launch Organization'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Footer */}
+        <div className={`mt-6 pt-4 border-t flex items-center justify-between text-[11px] ${isLight ? 'border-slate-200 text-slate-500' : 'border-slate-800 text-slate-400'}`}>
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+            Tenant-Isolated & Encrypted
+          </span>
+          <span>Powered by Zenthropic Technologies</span>
+        </div>
+      </div>
+    </div>
+  );
+}

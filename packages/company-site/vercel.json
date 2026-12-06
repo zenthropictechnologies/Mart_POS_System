@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "name": "zentropic-technologies",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "outputDirectory": "dist"
+}

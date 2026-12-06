@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  WarehouseOS — Enterprise Logistics Operating System
+  Matches MartPOS Navy chrome + Amazon Orange primary design system exactly
+*/
+
+:root {
+  --color-primary: #f0932a;
+  --color-primary-hover: #e07a10;
+  --color-primary-active: #c8690c;
+  --color-primary-soft: #fff7ec;
+  --color-primary-soft-text: #9a4e0a;
+  --color-primary-border: #fbd9a8;
+  --color-primary-ring: #f0932a;
+  --color-primary-gradient: linear-gradient(135deg, #f7a83e 0%, #d97e15 100%);
+  --color-primary-contrast: #131921;
+
+  --color-brand-50: #fff7ec;
+  --color-brand-100: #ffecd2;
+  --color-brand-200: #fbd9a8;
+  --color-brand-300: #f7c179;
+  --color-brand-400: #f7a83e;
+  --color-brand-500: #f0932a;
+  --color-brand-600: #d97e15;
+  --color-brand-700: #b3660f;
+  --color-brand-800: #8a4f0c;
+  --color-brand-900: #6b3e0a;
+  --color-brand-950: #3a2005;
+
+  --navy-50: #f2f4f6;
+  --navy-100: #e2e6ea;
+  --navy-200: #c3cad3;
+  --navy-300: #97a3b3;
+  --navy-400: #5f7085;
+  --navy-500: #3b4a5e;
+  --navy-600: #232f3e;
+  --navy-700: #1b2530;
+  --navy-800: #131921;
+  --navy-900: #0d1218;
+  --navy-950: #060809;
+
+  --surface-base: #0d1218;
+  --surface-card: #131921;
+  --surface-border: #1b2530;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+
+  body {
+    @apply bg-slate-950 font-sans text-slate-100 antialiased selection:bg-brand-500 selection:text-slate-950;
+  }
+
+  * {
+    @apply border-slate-800;
+    touch-action: manipulation;
+  }
+
+  button,
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    min-height: 2.5rem;
+  }
+}
+
+/* Sidebar scroll — thin amber thumb matching MartPOS */
+.sidebar-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-primary) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-primary);
+  border-radius: 9999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primary-hover);
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-brand-500);
+}
+
+@layer components {
+  /* Inputs */
+  .pos-input {
+    @apply border-slate-700 bg-slate-900 text-slate-100 placeholder-slate-500 selection:bg-brand-900 selection:text-slate-100 disabled:bg-slate-950 disabled:text-slate-600 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 rounded-lg transition-colors text-sm;
+  }
+
+  /* Buttons matching MartPOS */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-brand-500 active:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50 select-none;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 shadow-sm transition-all hover:bg-slate-700 hover:text-white active:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50 select-none;
+  }
+
+  .btn-chrome {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 border border-slate-800 shadow-sm transition-all hover:bg-slate-800 hover:text-white active:bg-slate-900 disabled:opacity-50 select-none;
+  }
+
+  /* Cards */
+  .card {
+    @apply rounded-xl border border-slate-800 bg-slate-900/90 shadow-lg backdrop-blur-sm transition-all;
+  }
+
+  .card-hover {
+    @apply hover:border-brand-500/40 hover:shadow-xl;
+  }
+
+  /* Badges matching MartPOS */
+  .badge-brand {
+    @apply bg-amber-950/60 text-amber-300 border border-amber-500/30 text-xs px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1;
+  }
+
+  .badge-emerald {
+    @apply bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 text-xs px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1;
+  }
+
+  .badge-amber {
+    @apply bg-amber-950/60 text-amber-300 border border-amber-500/30 text-xs px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1;
+  }
+
+  .badge-rose {
+    @apply bg-rose-950/60 text-rose-300 border border-rose-500/30 text-xs px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1;
+  }
+
+  /* Tables matching MartPOS */
+  .data-table-header {
+    @apply bg-slate-900/80 text-left text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 px-4 py-3;
+  }
+
+  .data-table-row {
+    @apply border-b border-slate-800/60 transition-colors hover:bg-slate-800/40 text-slate-200 text-sm;
+  }
+
+  /* Tabs */
+  .tab-list {
+    @apply flex items-center gap-1 border-b border-slate-800;
+  }
+
+  .tab {
+    @apply inline-flex items-center gap-2 rounded-t-lg px-4 py-2.5 text-sm font-semibold text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100;
+  }
+
+  .tab-active {
+    @apply bg-slate-800/80 text-amber-400 border-b-2 border-amber-500;
+  }
+
+  /* Sidebar Links matching MartPOS */
+  .sidebar-link {
+    @apply flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-300 transition-all hover:bg-slate-800/80 hover:text-white;
+  }
+
+  .sidebar-link-active {
+    @apply bg-brand-600 text-white font-bold shadow-md hover:bg-brand-500 hover:text-white;
+  }
+
+  /* Modals */
+  .modal-overlay {
+    @apply fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4;
+  }
+
+  .modal-panel {
+    @apply flex w-full flex-col max-h-[85vh] overflow-hidden rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl;
+  }
+
+  .modal-header {
+    @apply shrink-0 flex items-center justify-between gap-3 border-b border-slate-800 px-6 py-4 bg-slate-900/80;
+  }
+
+  .modal-body {
+    @apply min-h-0 flex-1 overflow-y-auto px-6 py-5;
+  }
+
+  .modal-footer {
+    @apply shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 bg-slate-900 px-6 py-4;
+  }
+}

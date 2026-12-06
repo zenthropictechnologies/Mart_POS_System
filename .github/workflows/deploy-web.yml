@@ -1,0 +1,57 @@
+name: Deploy Zenthropic Multi-Product Gateway to GitHub Pages
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Monorepo Root dependencies
+        run: npm ci
+
+      - name: Install MartPOS Web dependencies
+        working-directory: packages/web
+        run: npm ci
+
+      - name: Install WarehouseOS Web dependencies
+        working-directory: packages/warehouse-web
+        run: npm ci
+
+      - name: Build All Products & Gateway (PRD + UAT)
+        run: node scripts/build-portal-gateway.mjs
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v4
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'dist-gateway'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

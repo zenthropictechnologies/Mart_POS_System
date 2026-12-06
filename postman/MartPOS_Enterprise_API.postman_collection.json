@@ -1,0 +1,163 @@
+{
+  "info": {
+    "name": "MartPOS Enterprise API (Module-by-Module)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Complete module-by-module API suite for MartPOS Unified Backend Server (Auth & OTP, Catalog, POS, Inventory, Customers, Sync, Licensing, Master Admin)."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001" },
+    { "key": "orgId", "value": "org_test_01" },
+    { "key": "counterId", "value": "counter-1" }
+  ],
+  "item": [
+    {
+      "name": "1. Health & Load Check",
+      "item": [
+        {
+          "name": "Server Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "2. Auth & OTP",
+      "item": [
+        {
+          "name": "Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"target\": \"owner@example.com\",\n  \"channel\": \"email\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/send-otp"
+          }
+        },
+        {
+          "name": "Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"target\": \"owner@example.com\",\n  \"code\": \"123456\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/verify-otp"
+          }
+        },
+        {
+          "name": "Register Organization",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Owner Name\",\n  \"storeName\": \"My Retail Store\",\n  \"email\": \"owner@example.com\",\n  \"password\": \"SecurePass123\",\n  \"plan\": \"single\",\n  \"billingCycle\": \"monthly\",\n  \"maxCounters\": 1,\n  \"paymentProvider\": \"stripe\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/register"
+          }
+        },
+        {
+          "name": "Role Login (Org + Role + User + Password)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"orgName\": \"My Retail Store\",\n  \"username\": \"cashier01\",\n  \"password\": \"Pass123\",\n  \"role\": \"cashier\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/role-login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Catalog",
+      "item": [
+        {
+          "name": "List Products",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-org-id", "value": "{{orgId}}" }],
+            "url": "{{baseUrl}}/api/v1/catalog/products"
+          }
+        },
+        {
+          "name": "Create Product",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-org-id", "value": "{{orgId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Sample Item\",\n  \"barcode\": \"8964000999001\",\n  \"selling_price_minor\": 25000,\n  \"cost_price_minor\": 20000,\n  \"stock_quantity\": 50,\n  \"category\": \"General\"\n}" },
+            "url": "{{baseUrl}}/api/v1/catalog/products"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. POS & Multi-Counter",
+      "item": [
+        {
+          "name": "Checkout Sale",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-org-id", "value": "{{orgId}}" },
+              { "key": "x-counter-id", "value": "{{counterId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": 1, \"barcode\": \"8964000999001\", \"name\": \"Sample Item\", \"quantity\": 2, \"unitPriceMinor\": 25000, \"lineTotalMinor\": 50000 }],\n  \"subtotalMinor\": 50000,\n  \"totalMinor\": 50000,\n  \"paymentMethod\": \"CASH\",\n  \"tenderedMinor\": 50000,\n  \"changeMinor\": 0\n}" },
+            "url": "{{baseUrl}}/api/v1/pos/sales"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Cloud Sync",
+      "item": [
+        {
+          "name": "Push Desktop Delta",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-org-id", "value": "{{orgId}}" },
+              { "key": "x-counter-id", "value": "{{counterId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"counterCode\": \"counter-1\",\n  \"counterName\": \"Counter 1\",\n  \"counterType\": \"desktop\",\n  \"products\": []\n}" },
+            "url": "{{baseUrl}}/api/v1/sync/push"
+          }
+        },
+        {
+          "name": "Pull Cloud State",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-org-id", "value": "{{orgId}}" }],
+            "url": "{{baseUrl}}/api/v1/sync/pull"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Licensing & Master Admin",
+      "item": [
+        {
+          "name": "List All Organizations",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/master-admin/organizations" }
+        },
+        {
+          "name": "Issue Enterprise License Key",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"plan\": \"custom\",\n  \"maxCounters\": 10,\n  \"durationDays\": 365\n}" },
+            "url": "{{baseUrl}}/api/v1/master-admin/organizations/{{orgId}}/issue-license"
+          }
+        },
+        {
+          "name": "Activate Enterprise License Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-org-id", "value": "{{orgId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"licenseKey\": \"ZENT.REPLACE_WITH_ISSUED_KEY\"\n}" },
+            "url": "{{baseUrl}}/api/v1/licensing/activate-key"
+          }
+        }
+      ]
+    }
+  ]
+}
