@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  Bell,
 } from 'lucide-react';
 import { MASTER_NAV_GROUPS, type SubModuleId } from './config/navigation';
 
@@ -524,7 +525,21 @@ export function App(): React.JSX.Element {
   const handlePlanChange = async (mart: MartRow, plan: string, maxCounters: number): Promise<void> => {
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
-    await sb.from('subscriptions').update({ plan, max_counters: maxCounters }).eq('org_id', mart.orgId);
+    const { error } = await sb.from('subscriptions').upsert(
+      {
+        org_id: mart.orgId,
+        system_slug: mart.productSlug || 'mart_pos',
+        plan,
+        max_counters: maxCounters,
+        status: 'active',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'org_id' },
+    );
+    if (error) {
+      setMessage(`Failed to update plan: ${error.message}`);
+      return;
+    }
     setMessage(`Updated ${mart.name} to ${plan} (${maxCounters} counters) in ${env.toUpperCase()}.`);
     await recordAudit('PLAN_UPDATED', mart.name, `New Plan=${plan}, MaxCounters=${maxCounters}`, mart.orgId);
     await loadData();
@@ -533,10 +548,27 @@ export function App(): React.JSX.Element {
   const handleExtendTrial = async (mart: MartRow, days = 7): Promise<void> => {
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
-    const nextEnd = new Date(Date.now() + days * 86400000).toISOString();
-    await sb.from('subscriptions').update({ trial_ends_at: nextEnd, status: 'active' }).eq('org_id', mart.orgId);
-    setMessage(`Extended trial by +${days} days for ${mart.name}.`);
-    await recordAudit('TRIAL_EXTENDED', mart.name, `+${days} days trial extension`, mart.orgId);
+    const baseMs = mart.trialEndsAt ? Math.max(Date.now(), new Date(mart.trialEndsAt).getTime()) : Date.now();
+    const nextEnd = new Date(baseMs + days * 86400000).toISOString();
+    const { error } = await sb.from('subscriptions').upsert(
+      {
+        org_id: mart.orgId,
+        system_slug: mart.productSlug || 'mart_pos',
+        plan: mart.plan || 'free_trial',
+        max_counters: mart.maxCounters || 1,
+        trial_ends_at: nextEnd,
+        expires_at: nextEnd,
+        status: 'active',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'org_id' },
+    );
+    if (error) {
+      setMessage(`Failed to extend trial: ${error.message}`);
+      return;
+    }
+    setMessage(`Extended subscription/trial by +${days} days for ${mart.name} (until ${new Date(nextEnd).toLocaleDateString()}).`);
+    await recordAudit('TRIAL_EXTENDED', mart.name, `+${days} days extension (until ${new Date(nextEnd).toLocaleDateString()})`, mart.orgId);
     await loadData();
   };
 
@@ -839,6 +871,23 @@ export function App(): React.JSX.Element {
           <span className="text-slate-300 hidden md:inline">
             Welcome, <strong className="text-white">{sessionUser}</strong> | Orgs: <strong>{marts.length}</strong> | Staff: <strong>{allStaff.length}</strong>
           </span>
+
+          <button
+            onClick={() => {
+              setOpenGroups((p) => ({ ...p, audit: true }));
+              setActiveSub('aud_complaints');
+            }}
+            title="Open Complaints & Support Tickets"
+            className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
+          >
+            <Bell className={`h-3.5 w-3.5 ${complaints.some((c) => c.status === 'OPEN') ? 'text-rose-400 animate-pulse' : 'text-slate-400'}`} />
+            <span className="hidden sm:inline">Complaints</span>
+            {complaints.filter((c) => c.status === 'OPEN').length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                {complaints.filter((c) => c.status === 'OPEN').length}
+              </span>
+            )}
+          </button>
 
           <button onClick={() => setTheme(isLight ? 'dark' : 'light')} className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">
             {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-amber-400" />}

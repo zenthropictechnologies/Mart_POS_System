@@ -2162,9 +2162,21 @@ export function initMartposWebAdapter(): MartposApi {
               error: 'No backup file selected or unreadable JSON.',
             });
           }
+          if (raw.startsWith('SQLite format 3')) {
+            return ok<BackupValidationResult>({
+              is_valid: false,
+              tables_found: [],
+              missing_required_tables: [],
+              integrity_check_passed: false,
+              foreign_keys_valid: false,
+              error: 'Binary SQLite (.db) files are for Desktop offline mode. On Web Cloud, please restore a .json backup.',
+            });
+          }
           try {
-            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> };
-            const tablesFound = parsed.tables ? Object.keys(parsed.tables) : [];
+            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown>; products?: unknown };
+            const tablesFound = parsed.tables
+              ? Object.keys(parsed.tables)
+              : Object.keys(parsed).filter((k) => Array.isArray((parsed as Record<string, unknown>)[k]));
             const valid = tablesFound.length > 0;
             return ok<BackupValidationResult>({
               is_valid: valid,
@@ -2172,6 +2184,7 @@ export function initMartposWebAdapter(): MartposApi {
               missing_required_tables: [],
               integrity_check_passed: valid,
               foreign_keys_valid: valid,
+              error: valid ? undefined : 'Backup JSON has no recognizable data tables.',
             });
           } catch {
             return ok<BackupValidationResult>({
@@ -2180,7 +2193,7 @@ export function initMartposWebAdapter(): MartposApi {
               missing_required_tables: [],
               integrity_check_passed: false,
               foreign_keys_valid: false,
-              error: 'Invalid JSON backup format.',
+              error: 'Invalid JSON backup format. Please select a valid .json backup file.',
             });
           }
         },
@@ -2193,10 +2206,12 @@ export function initMartposWebAdapter(): MartposApi {
           }
           if (!raw) return fail('No backup payload found to restore.');
           try {
-            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> };
-            if (!parsed.tables) return fail('Backup file is missing tables data.');
-            for (const [key, val] of Object.entries(parsed.tables)) {
-              setStored(key, val);
+            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> } & Record<string, unknown>;
+            const sourceTables = parsed.tables ?? parsed;
+            for (const [key, val] of Object.entries(sourceTables)) {
+              if (Array.isArray(val) || (key === 'settings' && val && typeof val === 'object')) {
+                setStored(key, val);
+              }
             }
             pendingRestoreJson = null;
             return ok<RestoreResult>({ success: true, restored_at: new Date().toISOString() });

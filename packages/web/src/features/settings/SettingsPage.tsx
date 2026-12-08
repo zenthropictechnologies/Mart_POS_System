@@ -242,13 +242,13 @@ export function SettingsPage(): React.JSX.Element {
       const response = await window.martpos.backup.downloadDb();
       if (response?.success && response.data) {
         // Create download link
-        const blob = new Blob([response.data], { type: 'application/x-sqlite3' });
+        const blob = new Blob([response.data], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download =
           createRes.data.filename ||
-          `martpos_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
+          `martpos_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

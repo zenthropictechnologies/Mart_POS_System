@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { X, Send, CheckCircle2, LifeBuoy } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { X, Send, CheckCircle2, LifeBuoy, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@renderer/stores/authStore';
 
 const SB_URL = 'https://qgjlslimzuwhltuyjdya.supabase.co';
@@ -11,8 +11,18 @@ interface ComplaintModalProps {
   onClose: () => void;
 }
 
+interface MyComplaintRow {
+  id: string;
+  category: string;
+  subject: string;
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  created_at: string;
+}
+
 export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.JSX.Element | null {
   const { currentUser } = useAuthStore();
+  const [tab, setTab] = useState<'submit' | 'track'>('submit');
   const [category, setCategory] = useState('Technical Issue');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -20,10 +30,46 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
-
-  if (!isOpen) return null;
+  const [myComplaints, setMyComplaints] = useState<MyComplaintRow[]>([]);
+  const [loadingTrack, setLoadingTrack] = useState(false);
 
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const loadMyComplaints = useCallback(async (): Promise<void> => {
+    setLoadingTrack(true);
+    try {
+      const savedOrgId = localStorage.getItem('martpos_desktop_org_id') || '';
+      const filterParam = uuidRegex.test(savedOrgId)
+        ? `org_id=eq.${encodeURIComponent(savedOrgId)}`
+        : contactEmail.trim()
+          ? `reporter_email=ilike.${encodeURIComponent(contactEmail.trim())}`
+          : '';
+      if (!filterParam) {
+        setMyComplaints([]);
+        return;
+      }
+      const res = await fetch(
+        `${SB_URL}/rest/v1/complaints?select=id,category,subject,description,status,created_at&${filterParam}&order=created_at.desc&limit=25`,
+        { headers: { apikey: SB_ANON, Authorization: `Bearer ${SB_ANON}` } },
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as MyComplaintRow[];
+        setMyComplaints(rows);
+      }
+    } catch {
+      // Offline
+    } finally {
+      setLoadingTrack(false);
+    }
+  }, [contactEmail]);
+
+  useEffect(() => {
+    if (isOpen && tab === 'track') {
+      void loadMyComplaints();
+    }
+  }, [isOpen, tab, loadMyComplaints]);
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -104,7 +150,7 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
               <LifeBuoy className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-black">Submit Complaint / Support Ticket</h2>
+              <h2 className="text-base font-black">Support & Complaints Desk</h2>
               <p className="text-xs text-slate-500">Direct Zenthropic Technologies Support Desk</p>
             </div>
           </div>
@@ -113,7 +159,60 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
           </button>
         </div>
 
-        {submitted ? (
+        <div className="flex gap-2 mb-4 border-b border-slate-200 dark:border-slate-800 pb-2 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setTab('submit')}
+            className={`px-3 py-1.5 rounded-lg ${tab === 'submit' ? 'bg-amber-500 text-slate-950' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+          >
+            Submit Complaint
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('track')}
+            className={`px-3 py-1.5 rounded-lg ${tab === 'track' ? 'bg-amber-500 text-slate-950' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+          >
+            Track My Complaints
+          </button>
+        </div>
+
+        {tab === 'track' ? (
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Live status of your submitted support tickets</span>
+              <button
+                type="button"
+                onClick={() => void loadMyComplaints()}
+                className="inline-flex items-center gap-1 text-amber-600 font-bold hover:underline"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingTrack ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto space-y-2">
+              {myComplaints.length === 0 ? (
+                <div className="py-8 text-center text-slate-500 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl">
+                  No complaints found for your organization yet.
+                </div>
+              ) : (
+                myComplaints.map((c) => (
+                  <div key={c.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{c.subject}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status === 'RESOLVED' ? 'bg-emerald-500/15 text-emerald-700' : c.status === 'IN_PROGRESS' ? 'bg-amber-500/15 text-amber-700' : 'bg-rose-500/15 text-rose-700'}`}>
+                        {c.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">{c.description}</p>
+                    <div className="text-[10px] text-slate-400">
+                      {c.category} · {new Date(c.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : submitted ? (
           <div className="p-5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3 text-center">
             <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
             <h3 className="text-sm font-black text-emerald-700 dark:text-emerald-300">
@@ -122,13 +221,25 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Your complaint has been successfully registered. Our support team will contact you at <strong>{contactEmail}</strong> within <strong>24 to 48 hours</strong>.
             </p>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
-            >
-              Done
-            </button>
+            <div className="flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false);
+                  setTab('track');
+                }}
+                className="px-4 py-2 rounded-xl border border-emerald-600/30 text-emerald-700 dark:text-emerald-300 font-bold text-xs"
+              >
+                Track Status
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+              >
+                Done
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 text-xs">

@@ -415,33 +415,53 @@
         </div>
 
         <form class="form-card" onsubmit="handleContact(event)">
-          <h3 style="font-size:1.15rem;font-weight:800;margin-bottom:1rem;">Send us a Message</h3>
-          <div class="form-group">
-            <label>Full Name *</label>
-            <input type="text" class="form-input" placeholder="Enter your full name" required />
+          <div style="display:flex;gap:0.4rem;margin-bottom:1rem;flex-wrap:wrap;">
+            <button type="button" id="tab-msg" class="btn btn-primary" style="padding:0.4rem 0.75rem;font-size:0.76rem;" onclick="switchSupportTab('msg')">Send Message</button>
+            <button type="button" id="tab-comp" class="btn btn-outline" style="padding:0.4rem 0.75rem;font-size:0.76rem;" onclick="switchSupportTab('comp')">Submit Complaint</button>
+            <button type="button" id="tab-track" class="btn btn-outline" style="padding:0.4rem 0.75rem;font-size:0.76rem;" onclick="switchSupportTab('track')">Track Status</button>
           </div>
-          <div class="form-group">
-            <label>Organization / Business Name *</label>
-            <input type="text" class="form-input" placeholder="Enter organization name" required />
+          <div id="support-form-fields">
+            <h3 id="support-form-title" style="font-size:1.15rem;font-weight:800;margin-bottom:1rem;">Send us a Message</h3>
+            <div class="form-group">
+              <label>Full Name *</label>
+              <input id="c-name" type="text" class="form-input" placeholder="Enter your full name" required />
+            </div>
+            <div class="form-group">
+              <label>Organization / Business Name *</label>
+              <input id="c-org" type="text" class="form-input" placeholder="Enter organization name" required />
+            </div>
+            <div class="form-group">
+              <label>Email Address *</label>
+              <input id="c-email" type="email" class="form-input" placeholder="name@company.com" required />
+            </div>
+            <div class="form-group" id="c-prod-group">
+              <label>Product / Category</label>
+              <select id="c-prod" class="form-input">
+                <option value="MartPOS — Retail & Mart">MartPOS — Retail & Mart</option>
+                <option value="Billing / License">Billing / License</option>
+                <option value="Technical Issue">Technical Issue</option>
+                <option value="SchoolIQ — Education ERP">SchoolIQ — Education ERP</option>
+                <option value="HREdge — HR & Payroll">HREdge — HR & Payroll</option>
+                <option value="WarehouseOS — Logistics WMS">WarehouseOS — Logistics WMS</option>
+                <option value="LedgerX — Accounting & Finance">LedgerX — Accounting & Finance</option>
+                <option value="DineOS — Restaurant POS">DineOS — Restaurant POS</option>
+              </select>
+            </div>
+            <div class="form-group" id="c-desc-group" style="display:none;">
+              <label>Complaint Details *</label>
+              <textarea id="c-desc" rows="3" class="form-input" placeholder="Describe your issue in detail..."></textarea>
+            </div>
+            <button type="submit" id="c-submit-btn" class="btn btn-primary" style="width:100%;justify-content:center;">Send Message →</button>
+            <p id="contact-status" style="margin-top:0.75rem;font-size:0.8rem;color:#059669;display:none;"></p>
           </div>
-          <div class="form-group">
-            <label>Email or Phone *</label>
-            <input type="text" class="form-input" placeholder="name@company.com or +92 3XX XXXXXXX" required />
+          <div id="support-track-box" style="display:none;">
+            <h3 style="font-size:1.15rem;font-weight:800;margin-bottom:0.75rem;">Track Complaint Status</h3>
+            <div style="display:flex;gap:0.4rem;margin-bottom:0.75rem;">
+              <input id="track-email" type="email" class="form-input" placeholder="Enter your registered email..." />
+              <button type="button" class="btn btn-primary" onclick="trackMainComplaints()">Check</button>
+            </div>
+            <div id="track-results" style="font-size:0.8rem;color:var(--muted);">Enter your email above to view live ticket status.</div>
           </div>
-          <div class="form-group">
-            <label>Product Interested In</label>
-            <select class="form-input">
-              <option value="">— Select a product —</option>
-              <option>MartPOS — Retail & Mart</option>
-              <option>SchoolIQ — Education ERP</option>
-              <option>HREdge — HR & Payroll</option>
-              <option>WarehouseOS — Logistics WMS</option>
-              <option>LedgerX — Accounting & Finance</option>
-              <option>DineOS — Restaurant POS</option>
-            </select>
-          </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Send Message →</button>
-          <p id="contact-status" style="margin-top:0.75rem;font-size:0.8rem;color:#059669;display:none;"></p>
         </form>
       </div>
     </section>
@@ -596,12 +616,76 @@
     function toggleTheme() {
       document.documentElement.classList.toggle('dark');
     }
-    function handleContact(e) {
+    const SITE_SB_URL = 'https://qgjlslimzuwhltuyjdya.supabase.co';
+    const SITE_SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnamxzbGltenV3aGx0dXlqZHlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDA4MTIsImV4cCI6MjExMjExNjgxMn0.zVnLzWKm2X4NSzv7QIUgPq5Yy2hXZCh4Novgv5q5_L4';
+    let supportMode = 'msg';
+
+    function switchSupportTab(m) {
+      supportMode = m;
+      document.getElementById('tab-msg').className = m === 'msg' ? 'btn btn-primary' : 'btn btn-outline';
+      document.getElementById('tab-comp').className = m === 'comp' ? 'btn btn-primary' : 'btn btn-outline';
+      document.getElementById('tab-track').className = m === 'track' ? 'btn btn-primary' : 'btn btn-outline';
+      document.getElementById('support-form-fields').style.display = m === 'track' ? 'none' : 'block';
+      document.getElementById('support-track-box').style.display = m === 'track' ? 'block' : 'none';
+      document.getElementById('c-desc-group').style.display = m === 'comp' ? 'block' : 'none';
+      document.getElementById('support-form-title').textContent = m === 'comp' ? 'Submit a Complaint' : 'Send us a Message';
+      document.getElementById('c-submit-btn').textContent = m === 'comp' ? 'Submit Complaint →' : 'Send Message →';
+    }
+
+    async function handleContact(e) {
       e.preventDefault();
       const st = document.getElementById('contact-status');
-      st.textContent = 'Thank you! Our Hyderabad team will contact you shortly.';
+      const name = document.getElementById('c-name').value.trim();
+      const org = document.getElementById('c-org').value.trim();
+      const email = document.getElementById('c-email').value.trim().toLowerCase();
+      const cat = document.getElementById('c-prod').value;
+      const desc = document.getElementById('c-desc').value.trim();
+
+      if (supportMode === 'comp') {
+        try {
+          await fetch(`${SITE_SB_URL}/rest/v1/complaints`, {
+            method: 'POST',
+            headers: { apikey: SITE_SB_ANON, Authorization: `Bearer ${SITE_SB_ANON}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              org_name: org,
+              reporter_name: name,
+              reporter_email: email,
+              reporter_role: 'website_visitor',
+              category: cat,
+              subject: `${cat} — ${org}`,
+              description: desc || 'Submitted via Zenthropic website',
+              status: 'OPEN'
+            })
+          });
+          st.textContent = `Your complaint has been successfully registered. Our team will contact you at ${email} within 24–48 hours.`;
+        } catch {
+          st.textContent = 'Could not submit right now. Please email zenthropic.noreply@gmail.com.';
+        }
+      } else {
+        st.textContent = 'Thank you! Our Hyderabad team will contact you shortly.';
+      }
       st.style.display = 'block';
       e.target.reset();
+    }
+
+    async function trackMainComplaints() {
+      const email = document.getElementById('track-email').value.trim().toLowerCase();
+      const box = document.getElementById('track-results');
+      if (!email) { box.textContent = 'Please enter your email address.'; return; }
+      box.textContent = 'Checking status...';
+      try {
+        const res = await fetch(`${SITE_SB_URL}/rest/v1/complaints?select=category,subject,status,created_at&reporter_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=10`, {
+          headers: { apikey: SITE_SB_ANON, Authorization: `Bearer ${SITE_SB_ANON}` }
+        });
+        const rows = await res.json();
+        if (!rows || rows.length === 0) {
+          box.textContent = 'No complaints found for this email.';
+          return;
+        }
+        box.innerHTML = rows.map(r => `<div style="padding:0.6rem;border:1px solid var(--border);border-radius:10px;margin-bottom:0.4rem;"><strong>${r.subject}</strong> <span style="float:right;font-weight:800;">${r.status}</span><div style="font-size:0.72rem;color:var(--muted);">${r.category} · ${new Date(r.created_at).toLocaleDateString()}</div></div>`).join('');
+      } catch {
+        box.textContent = 'Failed to fetch status.';
+      }
     }
 
     renderGrid();
