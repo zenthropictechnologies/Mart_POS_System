@@ -14,6 +14,7 @@
 
 import type { MartposApi } from '@shared/types/api';
 import type { Result, AppInfo, DBHealth } from '@shared/types/app';
+import { parseSqliteBackupToTables } from '@/lib/sqliteRestore';
 import type {
   CategoryRow,
   BrandRow,
@@ -2224,7 +2225,7 @@ export function initMartposWebAdapter(): MartposApi {
           return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.json,.db';
+            input.accept = '.json,.db,.sqlite';
             input.onchange = () => {
               const file = input.files?.[0];
               if (!file) {
@@ -2232,12 +2233,30 @@ export function initMartposWebAdapter(): MartposApi {
                 return;
               }
               const reader = new FileReader();
-              reader.onload = () => {
-                pendingRestoreJson = typeof reader.result === 'string' ? reader.result : null;
-                resolve(ok(file.name));
+              reader.onload = async () => {
+                try {
+                  const buf = reader.result as ArrayBuffer;
+                  const bytes = new Uint8Array(buf);
+                  const header = new TextDecoder().decode(bytes.slice(0, 15));
+                  if (header.startsWith('SQLite format 3') || file.name.toLowerCase().endsWith('.db') || file.name.toLowerCase().endsWith('.sqlite')) {
+                    const tables = await parseSqliteBackupToTables(bytes);
+                    pendingRestoreJson = JSON.stringify({
+                      app: 'MARTPOS',
+                      version: '2.0.0-web',
+                      exportedAt: new Date().toISOString(),
+                      tables,
+                    });
+                  } else {
+                    pendingRestoreJson = new TextDecoder().decode(bytes);
+                  }
+                  resolve(ok(file.name));
+                } catch (err) {
+                  pendingRestoreJson = null;
+                  resolve(fail(err instanceof Error ? err.message : 'Failed to read backup file.'));
+                }
               };
               reader.onerror = () => resolve(ok(null));
-              reader.readAsText(file);
+              reader.readAsArrayBuffer(file);
             };
             input.click();
           });
