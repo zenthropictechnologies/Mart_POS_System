@@ -549,6 +549,7 @@ export function App(): React.JSX.Element {
         system_slug: mart.productSlug || 'mart_pos',
         plan,
         max_counters: maxCounters,
+        ...(plan === 'free_trial' ? { license_key: null } : {}),
         status: 'active',
         updated_at: new Date().toISOString(),
       },

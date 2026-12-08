@@ -310,17 +310,95 @@ export function initMartposWebAdapter(): MartposApi {
         };
         return ok(base);
       },
-      getTrend: async () => ok<DashboardSalesTrendPoint[]>([]),
+      getTrend: async () => {
+        const sales = getStored<SaleRow[]>('sales', []);
+        const byDay = new Map<string, { revenue: number; count: number }>();
+        for (const s of sales) {
+          const day = (s.created_at || '').slice(0, 10);
+          if (!day) continue;
+          const prev = byDay.get(day) ?? { revenue: 0, count: 0 };
+          byDay.set(day, { revenue: prev.revenue + (s.total_minor || 0), count: prev.count + 1 });
+        }
+        const points: DashboardSalesTrendPoint[] = Array.from(byDay.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .slice(-14)
+          .map(([date, v]) => ({
+            date,
+            sales_revenue_minor: v.revenue,
+            invoice_count: v.count,
+            gross_profit_minor: v.revenue,
+          }));
+        return ok<DashboardSalesTrendPoint[]>(points);
+      },
       getTopProducts: async () => ok<DashboardTopProduct[]>([]),
-      getPaymentBreakdown: async () =>
-        ok<DashboardPaymentBreakdown>({
-          cash_minor: 0,
-          card_minor: 0,
-          credit_minor: 0,
-          split_minor: 0,
-        }),
-      getLowStock: async () => ok<DashboardLowStockItem[]>([]),
-      getActivity: async () => ok<DashboardActivityItem[]>([]),
+      getPaymentBreakdown: async () => {
+        const sales = getStored<SaleRow[]>('sales', []);
+        let cash = 0;
+        let card = 0;
+        let credit = 0;
+        let split = 0;
+        for (const s of sales) {
+          const pays = s.payments ?? [];
+          if (pays.length > 1) {
+            split += s.total_minor || 0;
+          } else if (pays[0]?.payment_method === 'card') {
+            card += s.total_minor || 0;
+          } else if (pays[0]?.payment_method === 'credit') {
+            credit += s.total_minor || 0;
+          } else {
+            cash += s.total_minor || 0;
+          }
+        }
+        return ok<DashboardPaymentBreakdown>({
+          cash_minor: cash,
+          card_minor: card,
+          credit_minor: credit,
+          split_minor: split,
+        });
+      },
+      getLowStock: async () => {
+        const products = getStored<ProductRow[]>('products', getInitialProducts());
+        const items: DashboardLowStockItem[] = [];
+        for (const p of products) {
+          for (const v of p.variants || []) {
+            const avail = v.available_stock || 0;
+            const minAlert = v.min_stock_alert || 5;
+            if (avail <= minAlert) {
+              items.push({
+                product_name: p.name,
+                variant_name: v.variant_name,
+                sku: v.sku ?? null,
+                current_stock: avail,
+                min_stock_alert: minAlert,
+                status: avail <= 0 ? 'out_of_stock' : 'low_stock',
+              });
+            }
+          }
+        }
+        return ok<DashboardLowStockItem[]>(items.slice(0, 15));
+      },
+      getActivity: async () => {
+        const sales = getStored<SaleRow[]>('sales', []);
+        const purchases = getStored<PurchaseRow[]>('purchases', []);
+        const list: DashboardActivityItem[] = [
+          ...sales.slice(0, 8).map((s) => ({
+            id: s.id,
+            type: 'sale' as const,
+            label: `Sale ${s.invoice_number} — ${s.customer_name || 'Walk-in'}`,
+            amount_minor: s.total_minor,
+            created_at: s.created_at,
+          })),
+          ...purchases.slice(0, 5).map((p) => ({
+            id: p.id,
+            type: 'purchase' as const,
+            label: `Purchase ${p.purchase_number} — ${p.supplier_name || 'Supplier'}`,
+            amount_minor: p.total_minor,
+            created_at: p.created_at,
+          })),
+        ];
+        list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+        return ok<DashboardActivityItem[]>(list.slice(0, 10));
+      },
     },
 
     // ─── Catalog (Categories, Brands, Units) ────────────────────────────────
@@ -1962,29 +2040,196 @@ export function initMartposWebAdapter(): MartposApi {
 
     // ─── Reports & Analytics Engine ─────────────────────────────────────────
     reports: {
-      getSales: async (_filters: ReportFilterParams) => {
-        const sales = getStored<SaleRow[]>('sales', []);
-        const total = sales.reduce((s, row) => s + row.total_minor, 0);
+      getSales: async (filters: ReportFilterParams) => {
+        const allSales = getStored<SaleRow[]>('sales', []);
+        const from = filters?.date_from ? filters.date_from.slice(0, 10) : '';
+        const to = filters?.date_to ? filters.date_to.slice(0, 10) : '';
+        const rows = allSales.filter((row) => {
+          const d = (row.created_at || '').slice(0, 10);
+          if (from && d < from) return false;
+          if (to && d > to) return false;
+          return true;
+        });
+        let subtotal = 0;
+        let discount = 0;
+        let tax = 0;
+        let net = 0;
+        let cash = 0;
+        let card = 0;
+        let credit = 0;
+        for (const r of rows) {
+          subtotal += r.subtotal_minor ?? r.total_minor ?? 0;
+          discount += r.discount_minor ?? 0;
+          tax += r.tax_minor ?? 0;
+          net += r.total_minor ?? 0;
+          const pays = r.payments ?? [];
+          if (pays.length === 0) {
+            cash += r.total_minor ?? 0;
+          } else {
+            for (const p of pays) {
+              if (p.payment_method === 'card') card += p.amount_minor;
+              else if (p.payment_method === 'credit') credit += p.amount_minor;
+              else cash += p.amount_minor;
+            }
+          }
+        }
         return ok<SalesReportData>({
           summary: {
-            total_sales_count: sales.length,
-            subtotal_minor: total,
-            net_sales_minor: total,
-            discount_minor: 0,
-            tax_minor: 0,
-            cash_collected_minor: total,
-            card_collected_minor: 0,
-            credit_generated_minor: 0,
+            total_sales_count: rows.length,
+            gross_sales_minor: subtotal,
+            subtotal_minor: subtotal,
+            discount_minor: discount,
+            tax_minor: tax,
+            net_sales_minor: net,
+            cash_collected_minor: cash,
+            card_collected_minor: card,
+            credit_generated_minor: credit,
           },
-          rows: [],
+          rows,
         });
       },
-      getPurchases: async () => ok({ summary: {}, items: [] } as unknown as PurchasesReportData),
-      getInventory: async () => ok({ summary: {}, items: [] } as unknown as InventoryReportData),
-      getMovements: async () => ok({ summary: {}, items: [] } as unknown as StockMovementReportData),
-      getSuppliers: async () => ok({ summary: {}, items: [] } as unknown as SuppliersPayableReportData),
-      getCustomers: async () => ok({ summary: {}, items: [] } as unknown as CustomersKhataReportData),
-      getProfitSummary: async () => ok({} as unknown as ProfitSummaryData),
+      getPurchases: async (filters: ReportFilterParams) => {
+        const all = getStored<PurchaseRow[]>('purchases', getInitialPurchases());
+        const from = filters?.date_from ? filters.date_from.slice(0, 10) : '';
+        const to = filters?.date_to ? filters.date_to.slice(0, 10) : '';
+        const rows = all.filter((row) => {
+          const d = (row.created_at || '').slice(0, 10);
+          if (from && d < from) return false;
+          if (to && d > to) return false;
+          return true;
+        });
+        return ok<PurchasesReportData>({
+          summary: {
+            total_purchases_count: rows.length,
+            subtotal_minor: rows.reduce((s, r) => s + (r.subtotal_minor ?? r.total_minor ?? 0), 0),
+            discount_minor: rows.reduce((s, r) => s + (r.discount_minor ?? 0), 0),
+            tax_minor: rows.reduce((s, r) => s + (r.tax_minor ?? 0), 0),
+            total_purchases_minor: rows.reduce((s, r) => s + (r.total_minor ?? 0), 0),
+            total_paid_minor: rows.reduce((s, r) => s + (r.paid_amount_minor ?? 0), 0),
+            total_balance_minor: rows.reduce((s, r) => s + (r.balance_minor ?? 0), 0),
+          },
+          rows,
+        });
+      },
+      getInventory: async (filters?: ReportFilterParams) => {
+        const products = getStored<ProductRow[]>('products', getInitialProducts());
+        const rows: StockSummaryRow[] = [];
+        let inStock = 0;
+        let lowStock = 0;
+        let outOfStock = 0;
+        let valPurchase = 0;
+        let valRetail = 0;
+        for (const p of products) {
+          for (const v of p.variants || []) {
+            const avail = v.available_stock || 0;
+            const minAlert = v.min_stock_alert || 5;
+            const status = avail <= 0 ? 'out_of_stock' : avail <= minAlert ? 'low_stock' : 'in_stock';
+            if (filters?.low_stock_only && status === 'in_stock') continue;
+            if (status === 'out_of_stock') outOfStock++;
+            else if (status === 'low_stock') lowStock++;
+            else inStock++;
+            valPurchase += Math.round(((v.purchase_price_minor || 0) * avail) / 1000);
+            valRetail += Math.round(((v.selling_price_minor || 0) * avail) / 1000);
+            rows.push({
+              variant_id: v.id,
+              product_id: p.id,
+              product_name: p.name,
+              variant_name: v.variant_name,
+              sku: v.sku ?? null,
+              barcode: v.barcodes?.[0]?.barcode ?? null,
+              category_id: p.category_id,
+              category_name: p.category_name ?? null,
+              unit_id: v.unit_id,
+              unit_name: v.unit_name ?? 'Piece',
+              unit_abbreviation: v.unit_abbreviation ?? 'pc',
+              unit_decimals: v.unit_decimals ?? 0,
+              current_stock: avail,
+              min_stock_alert: minAlert,
+              purchase_price_minor: v.purchase_price_minor || 0,
+              selling_price_minor: v.selling_price_minor || 0,
+              stock_status: status,
+              is_active: v.is_active,
+            });
+          }
+        }
+        return ok<InventoryReportData>({
+          summary: {
+            total_items_count: rows.length,
+            total_in_stock_items: inStock,
+            total_low_stock_items: lowStock,
+            total_out_of_stock_items: outOfStock,
+            total_valuation_purchase_minor: valPurchase,
+            total_valuation_retail_minor: valRetail,
+          },
+          rows,
+        });
+      },
+      getMovements: async () => {
+        const rows = getStored<StockMovementRow[]>('stock_movements', []);
+        let inCount = 0;
+        let outCount = 0;
+        let inQty = 0;
+        let outQty = 0;
+        for (const m of rows) {
+          if (m.direction === 'in') {
+            inCount++;
+            inQty += Math.abs(m.quantity || 0);
+          } else {
+            outCount++;
+            outQty += Math.abs(m.quantity || 0);
+          }
+        }
+        return ok<StockMovementReportData>({
+          summary: {
+            total_movements_count: rows.length,
+            total_in_movements: inCount,
+            total_out_movements: outCount,
+            total_in_quantity: inQty,
+            total_out_quantity: outQty,
+          },
+          rows,
+        });
+      },
+      getSuppliers: async () => {
+        const rows = getStored<SupplierRow[]>('suppliers', getInitialSuppliers());
+        return ok<SuppliersPayableReportData>({
+          summary: {
+            total_suppliers_count: rows.length,
+            total_payable_balance_minor: rows.reduce((s, r) => s + (r.current_balance_minor || 0), 0),
+          },
+          rows,
+        });
+      },
+      getCustomers: async () => {
+        const rows = getStored<CustomerRow[]>('customers', getInitialCustomers());
+        return ok<CustomersKhataReportData>({
+          summary: {
+            total_customers_count: rows.length,
+            total_receivable_balance_minor: rows.reduce((s, r) => s + (r.current_balance_minor || 0), 0),
+            total_credit_limit_minor: rows.reduce((s, r) => s + (r.credit_limit_minor || 0), 0),
+          },
+          rows,
+        });
+      },
+      getProfitSummary: async (filters?: ReportFilterParams) => {
+        const allSales = getStored<SaleRow[]>('sales', []);
+        const from = filters?.date_from ? filters.date_from.slice(0, 10) : '';
+        const to = filters?.date_to ? filters.date_to.slice(0, 10) : '';
+        const rows = allSales.filter((row) => {
+          const d = (row.created_at || '').slice(0, 10);
+          if (from && d < from) return false;
+          if (to && d > to) return false;
+          return true;
+        });
+        const totalRevenue = rows.reduce((s, r) => s + (r.total_minor || 0), 0);
+        return ok<ProfitSummaryData>({
+          total_revenue_minor: totalRevenue,
+          total_cogs_minor: 0,
+          total_gross_profit_minor: totalRevenue,
+          overall_margin_percentage: totalRevenue > 0 ? 100 : 0,
+          items: [],
+        });
+      },
       export: async () => ok<ExportResult>({ filePath: 'export.csv' }),
     },
 
@@ -2074,6 +2319,8 @@ export function initMartposWebAdapter(): MartposApi {
           // ignore
         }
 
+        let remoteActive = true;
+        let hasRemoteKey = false;
         const sb = getSupabase();
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         if (sb && uuidRegex.test(orgId)) {
@@ -2085,10 +2332,16 @@ export function initMartposWebAdapter(): MartposApi {
               .maybeSingle();
             if (sub) {
               plan = String(sub.plan || plan);
+              remoteActive = sub.status !== 'cancelled' && sub.status !== 'expired';
               const remoteEnd = sub.expires_at || sub.trial_ends_at;
               if (remoteEnd) trialEndsAt = String(remoteEnd);
-              if (sub.license_key && !getStoredLicenseKey(orgId)) {
+              if (sub.license_key && plan !== 'free_trial') {
+                hasRemoteKey = true;
                 localStorage.setItem(`martpos_license_key_${orgId}`, String(sub.license_key));
+              } else {
+                // Admin downgraded back to free_trial or cleared license_key — clear stale local license
+                localStorage.removeItem(`martpos_license_key_${orgId}`);
+                localStorage.removeItem(`martpos_license_meta_${orgId}`);
               }
             }
           } catch {
@@ -2096,10 +2349,10 @@ export function initMartposWebAdapter(): MartposApi {
           }
         }
 
-        const hasKey = Boolean(getStoredLicenseKey(orgId)) || (plan !== 'free_trial' && Boolean(trialEndsAt));
+        const hasKey = hasRemoteKey || (Boolean(getStoredLicenseKey(orgId)) && plan !== 'free_trial');
         const msLeft = trialEndsAt ? new Date(trialEndsAt).getTime() - Date.now() : 7 * 86400000;
         const daysLeft = Math.max(0, Math.ceil(msLeft / 86400000));
-        const active = msLeft > 0;
+        const active = remoteActive && msLeft > 0;
         return ok<LicenseStatus>({
           status: !active ? 'EXPIRED' : hasKey ? 'VALID' : 'TRIAL',
           is_active: active,
