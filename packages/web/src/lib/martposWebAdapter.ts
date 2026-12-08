@@ -1496,6 +1496,33 @@ export function initMartposWebAdapter(): MartposApi {
     users: {
       list: async () => {
         const users = getStored<PublicUser[]>('users', []);
+        try {
+          const curRaw = localStorage.getItem('martpos_user');
+          if (curRaw) {
+            const cur = JSON.parse(curRaw) as {
+              username?: string;
+              full_name?: string;
+              fullName?: string;
+              role?: string;
+            };
+            const curName = (cur.username || '').trim().toLowerCase();
+            if (curName && !users.some((u) => u.username.toLowerCase() === curName)) {
+              const adminRow: PublicUser = {
+                id: 1,
+                username: cur.username || curName,
+                full_name: cur.full_name || cur.fullName || 'Organization Admin',
+                role: (cur.role as PublicUser['role']) || 'admin',
+                is_active: true,
+                allowed_modules: ['*'],
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              };
+              return ok([adminRow, ...users]);
+            }
+          }
+        } catch {
+          // ignore
+        }
         return ok(users);
       },
       getById: async (id: number) => {
@@ -1596,6 +1623,7 @@ export function initMartposWebAdapter(): MartposApi {
                     username: cleanUsername,
                     full_name: newUser.full_name,
                     role: newUser.role,
+                    passcode: input.password,
                     allowed_modules: newUser.allowed_modules ?? ['*'],
                     assigned_counter: newUser.assigned_counter ?? 'counter-1',
                     is_active: true,
@@ -2005,15 +2033,62 @@ export function initMartposWebAdapter(): MartposApi {
 
     // ─── Returns & Exchanges ────────────────────────────────────────────────
     returns: {
-      searchSales: async (_search: string) => ok<ReturnRow[]>([]),
-      searchPurchases: async (_search: string) => ok<ReturnRow[]>([]),
-      history: async () => ok<ReturnRow[]>([]),
-      createSales: async (_input) => ok({ id: Date.now() } as ReturnRow),
-      createPurchase: async (_input) => ok({ id: Date.now() } as ReturnRow),
-      createSalesExchange: async (_input) => ok({ id: Date.now() } as ExchangeRow),
-      createPurchaseExchange: async (_input) => ok({ id: Date.now() } as ExchangeRow),
-      getSalesById: async (id: number) => ok({ id } as ReturnRow),
-      getPurchaseById: async (id: number) => ok({ id } as ReturnRow),
+      searchSales: async (search: string) => {
+        const q = (search || '').trim().toLowerCase();
+        const sales = getStored<SaleRow[]>('sales', []);
+        const matched = q
+          ? sales.filter(
+              (s) =>
+                s.invoice_number.toLowerCase().includes(q) ||
+                (s.customer_name || '').toLowerCase().includes(q),
+            )
+          : sales.slice(0, 20);
+        return ok(matched as unknown as ReturnRow[]);
+      },
+      searchPurchases: async (search: string) => {
+        const q = (search || '').trim().toLowerCase();
+        const purchases = getStored<PurchaseRow[]>('purchases', getInitialPurchases());
+        const matched = q
+          ? purchases.filter(
+              (p) =>
+                p.purchase_number.toLowerCase().includes(q) ||
+                (p.supplier_name || '').toLowerCase().includes(q) ||
+                (p.supplier_invoice_number || '').toLowerCase().includes(q),
+            )
+          : purchases.slice(0, 20);
+        return ok(matched as unknown as ReturnRow[]);
+      },
+      history: async () => ok<ReturnRow[]>(getStored<ReturnRow[]>('returns', [])),
+      createSales: async (input) => {
+        const returns = getStored<ReturnRow[]>('returns', []);
+        const rec = {
+          ...(input as unknown as Record<string, unknown>),
+          id: Date.now(),
+          return_number: `RET-${Date.now().toString().slice(-6)}`,
+          return_type: 'sales_return',
+          created_at: new Date().toISOString(),
+        } as unknown as ReturnRow;
+        returns.unshift(rec);
+        setStored('returns', returns);
+        return ok(rec);
+      },
+      createPurchase: async (input) => {
+        const returns = getStored<ReturnRow[]>('returns', []);
+        const rec = {
+          ...(input as unknown as Record<string, unknown>),
+          id: Date.now(),
+          return_number: `PRET-${Date.now().toString().slice(-6)}`,
+          return_type: 'purchase_return',
+          created_at: new Date().toISOString(),
+        } as unknown as ReturnRow;
+        returns.unshift(rec);
+        setStored('returns', returns);
+        return ok(rec);
+      },
+      createSalesExchange: async (input) => ok({ ...(input as unknown as Record<string, unknown>), id: Date.now() } as unknown as ExchangeRow),
+      createPurchaseExchange: async (input) => ok({ ...(input as unknown as Record<string, unknown>), id: Date.now() } as unknown as ExchangeRow),
+      getSalesById: async (id: number) => ok((getStored<ReturnRow[]>('returns', []).find((r) => r.id === id) ?? { id }) as ReturnRow),
+      getPurchaseById: async (id: number) => ok((getStored<ReturnRow[]>('returns', []).find((r) => r.id === id) ?? { id }) as ReturnRow),
       getSalesExchangeById: async (id: number) => ok({ id } as ExchangeRow),
       getPurchaseExchangeById: async (id: number) => ok({ id } as ExchangeRow),
     },
