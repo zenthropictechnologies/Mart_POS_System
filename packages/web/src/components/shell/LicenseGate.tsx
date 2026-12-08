@@ -59,6 +59,16 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
         }
 
         if (sub) {
+          try {
+            if (sub.license_key && sub.status === 'active') {
+              localStorage.setItem(`martpos_license_key_${currentUser.orgId}`, String(sub.license_key));
+            } else if (!sub.license_key) {
+              localStorage.removeItem(`martpos_license_key_${currentUser.orgId}`);
+            }
+            window.dispatchEvent(new Event('martpos-settings-updated'));
+          } catch {
+            // ignore
+          }
           if (sub.status === 'cancelled' || sub.status === 'expired') {
             setState({
               checking: false,

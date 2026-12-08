@@ -67,6 +67,18 @@ export async function claimOrgSession(params: ClaimSessionParams): Promise<Claim
       .eq('org_id', params.orgId);
 
     const others = (activeRows ?? []).filter((r) => r.session_token !== sessionToken);
+    const sameUserElsewhere = others.find(
+      (r) => String(r.username || '').toLowerCase() === params.username.toLowerCase(),
+    );
+    if (sameUserElsewhere) {
+      return {
+        allowed: false,
+        error: `User "${params.username}" is already logged in on another ${
+          sameUserElsewhere.client_type === 'desktop' ? 'Desktop App' : 'browser/device'
+        }. Please log out from that session first.`,
+      };
+    }
+
     if (others.length >= effectiveMax) {
       const holder = others[0]!;
       return {

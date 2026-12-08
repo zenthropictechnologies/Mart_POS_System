@@ -102,8 +102,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               return false;
             }
 
-            // Check Supabase Auth if Admin logging in with email
-            if (cleanUser.includes('@')) {
+            // Check Supabase Auth ONLY if Admin logging in with email
+            if ((!input.role || input.role === 'admin') && cleanUser.includes('@')) {
               const authRes = await fetch(`${sbUrl}/auth/v1/token?grant_type=password`, {
                 method: 'POST',
                 headers: sbHeaders,
@@ -174,7 +174,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                   showToast('error', msg);
                   return false;
                 }
-                if (staffRow.passcode && staffRow.passcode !== input.password) {
+                if (!staffRow.passcode || staffRow.passcode !== input.password) {
                   const msg = 'Incorrect password. Please try again.';
                   set({ error: msg, isAuthenticated: false });
                   showToast('error', msg);

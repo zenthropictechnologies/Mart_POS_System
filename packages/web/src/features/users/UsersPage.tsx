@@ -55,21 +55,37 @@ export function UsersPage(): React.JSX.Element {
         const sb = getSupabase();
         if (sb && isSupabaseConfigured && (parsed.orgId || parsed.storeName)) {
           const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-          const query = parsed.orgId && uuidRegex.test(parsed.orgId)
-            ? sb.from('organizations').select('id, plan_tier, max_counters').eq('id', parsed.orgId).maybeSingle()
-            : sb.from('organizations').select('id, plan_tier, max_counters').ilike('name', parsed.storeName || '').limit(1).maybeSingle();
-          const { data: orgRow } = await query;
-          if (orgRow && active) {
-            if (orgRow.plan_tier) setPlanTier(String(orgRow.plan_tier));
-            if (typeof orgRow.max_counters === 'number' && orgRow.max_counters >= 1) {
-              setMaxCounters(orgRow.max_counters);
+          let resolvedOrgId = parsed.orgId && uuidRegex.test(parsed.orgId) ? parsed.orgId : '';
+          if (!resolvedOrgId && parsed.storeName) {
+            const { data: orgRow } = await sb
+              .from('organizations')
+              .select('id')
+              .ilike('name', parsed.storeName)
+              .limit(1)
+              .maybeSingle();
+            if (orgRow?.id) resolvedOrgId = String(orgRow.id);
+          }
+          if (resolvedOrgId && active) {
+            const [{ data: subRow }, { count }] = await Promise.all([
+              sb
+                .from('subscriptions')
+                .select('plan, max_counters')
+                .eq('org_id', resolvedOrgId)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle(),
+              sb
+                .from('active_sessions')
+                .select('id', { count: 'exact', head: true })
+                .eq('org_id', resolvedOrgId)
+                .gte('last_seen', new Date(Date.now() - 15 * 60_000).toISOString()),
+            ]);
+            if (subRow && active) {
+              if (subRow.plan) setPlanTier(String(subRow.plan));
+              if (typeof subRow.max_counters === 'number' && subRow.max_counters >= 1) {
+                setMaxCounters(subRow.max_counters);
+              }
             }
-            const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-            const { count } = await sb
-              .from('active_sessions')
-              .select('id', { count: 'exact', head: true })
-              .eq('org_id', orgRow.id)
-              .gte('last_heartbeat', twoMinAgo);
             if (typeof count === 'number' && active) {
               setActiveSessionCount(count);
             }

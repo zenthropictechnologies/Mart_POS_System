@@ -140,9 +140,116 @@ function getStored<T>(subKey: string, fallback: T): T {
   }
 }
 
+const SYNCABLE_KEYS = new Set([
+  'products',
+  'categories',
+  'brands',
+  'units',
+  'sales',
+  'purchases',
+  'suppliers',
+  'customers',
+  'expenses',
+  'expense_categories',
+  'stock_movements',
+  'returns',
+  'cash_sessions',
+  'cash_movements',
+  'settings',
+  'users',
+  'print_jobs',
+]);
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    const rawUser = localStorage.getItem('martpos_user');
+    const parsedUser = rawUser ? (JSON.parse(rawUser) as { orgId?: string; storeName?: string; username?: string }) : {};
+    const orgId = explicitOrgId || parsedUser.orgId || '';
+    if (!UUID_REGEX.test(orgId)) return;
+
+    const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const tables: Record<string, unknown> = {};
+    for (const key of SYNCABLE_KEYS) {
+      const raw = localStorage.getItem(`${STORAGE_ROOT}${scope}_${key}`);
+      if (raw !== null) {
+        try {
+          tables[key] = JSON.parse(raw);
+        } catch {
+          // ignore malformed entry
+        }
+      }
+    }
+    if (Object.keys(tables).length === 0) return;
+
+    await sb.from('sync_log').insert({
+      org_id: orgId,
+      table_name: 'web_org_snapshot',
+      record_id: orgId,
+      action: 'SNAPSHOT',
+      payload: {
+        updated_at: new Date().toISOString(),
+        tables,
+      },
+    });
+  } catch {
+    // Best-effort cloud snapshot; offline-safe
+  }
+}
+
+export async function hydrateOrgSnapshotFromCloud(orgId: string): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb || !UUID_REGEX.test(orgId)) return false;
+  try {
+    const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    // Check if this browser already has local products/sales
+    const existingProductsRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_products`);
+    const existingSalesRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_sales`);
+    const hasLocalProducts = existingProductsRaw && JSON.parse(existingProductsRaw)?.length > 0;
+    const hasLocalSales = existingSalesRaw && JSON.parse(existingSalesRaw)?.length > 0;
+
+    const { data } = await sb
+      .from('sync_log')
+      .select('payload')
+      .eq('org_id', orgId)
+      .eq('table_name', 'web_org_snapshot')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const tables = (data?.payload as { tables?: Record<string, unknown> } | null)?.tables;
+    if (!tables || typeof tables !== 'object') return false;
+
+    // Hydrate any missing tables, or overwrite if browser has no local business data yet
+    for (const [key, val] of Object.entries(tables)) {
+      if (!SYNCABLE_KEYS.has(key)) continue;
+      const storageKey = `${STORAGE_ROOT}${scope}_${key}`;
+      const existing = localStorage.getItem(storageKey);
+      if (!hasLocalProducts && !hasLocalSales) {
+        localStorage.setItem(storageKey, JSON.stringify(val));
+      } else if (existing === null) {
+        localStorage.setItem(storageKey, JSON.stringify(val));
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function setStored<T>(subKey: string, value: T): void {
   try {
     localStorage.setItem(getStorageKey(subKey), JSON.stringify(value));
+    if (SYNCABLE_KEYS.has(subKey)) {
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(() => {
+        void syncOrgSnapshotToCloud();
+      }, 1500);
+    }
   } catch {
     // Ignore storage quota errors in test/sandbox
   }

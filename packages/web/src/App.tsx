@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/Toast';
 import { useAuthStore } from '@/stores/authStore';
+import { heartbeatOrgSession } from '@/lib/sessionLock';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -44,9 +45,18 @@ export default function App(): React.JSX.Element {
       window.removeEventListener('popstate', handleLocation);
     };
   }, []);
-  const { isAuthenticated, isInitializing, initAuth } = useAuthStore();
+  const { isAuthenticated, isInitializing, initAuth, currentUser } = useAuthStore();
   const { loadSettings } = useSettingsStore();
   const { initTheme } = useThemeStore();
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.orgId) return;
+    void loadSettings();
+    const interval = setInterval(() => {
+      void heartbeatOrgSession(currentUser.orgId!);
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, currentUser?.orgId, loadSettings]);
 
   useEffect(() => {
     let cancelled = false;

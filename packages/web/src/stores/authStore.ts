@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { claimOrgSession, releaseOrgSession } from '@/lib/sessionLock';
+import { hydrateOrgSnapshotFromCloud } from '@/lib/martposWebAdapter';
 import { ENV_CONFIG } from '@/config/env';
 import type { BillingCycle, PaymentProvider, PlanId } from '@shared/constants/plans';
 
@@ -490,23 +491,56 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     );
 
     const sbLogin = getSupabase();
+    let resolvedOrgSub: {
+      plan?: string;
+      max_counters?: number;
+      license_key?: string | null;
+      trial_ends_at?: string | null;
+      expires_at?: string | null;
+    } | null = null;
+
     if (sbLogin && isSupabaseConfigured) {
       try {
         const { data: orgRow } = await sbLogin
           .from('organizations')
-          .select('id, name, max_counters, plan_tier')
+          .select('id, name, owner_email, status')
           .ilike('name', cleanOrg)
           .limit(1)
           .maybeSingle();
 
         if (orgRow?.id) {
-          const { data: remoteStaff } = await sbLogin
-            .from('org_staff')
-            .select('id, username, full_name, role, passcode, allowed_modules, assigned_counter, is_active, created_at')
-            .eq('org_id', orgRow.id)
-            .ilike('username', cleanUser)
-            .limit(1)
-            .maybeSingle();
+          if (orgRow.status === 'SUSPENDED') {
+            return { success: false, error: 'Your organization has been suspended by Zenthropic Master Admin.' };
+          }
+          const [{ data: subRow }, { data: remoteStaff }] = await Promise.all([
+            sbLogin
+              .from('subscriptions')
+              .select('plan, max_counters, status, license_key, trial_ends_at, expires_at')
+              .eq('org_id', orgRow.id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+            sbLogin
+              .from('org_staff')
+              .select('id, username, full_name, role, passcode, allowed_modules, assigned_counter, is_active, created_at')
+              .eq('org_id', orgRow.id)
+              .ilike('username', cleanUser)
+              .limit(1)
+              .maybeSingle(),
+          ]);
+
+          if (subRow) {
+            resolvedOrgSub = subRow;
+            try {
+              if (subRow.license_key && subRow.status === 'active') {
+                localStorage.setItem(`martpos_license_key_${orgRow.id}`, String(subRow.license_key));
+              } else if (!subRow.license_key) {
+                localStorage.removeItem(`martpos_license_key_${orgRow.id}`);
+              }
+            } catch {
+              // ignore
+            }
+          }
 
           if (remoteStaff) {
             if (remoteStaff.is_active === false) {
@@ -529,13 +563,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                   : userInOrg?.assigned_counter,
               createdAt: (remoteStaff.created_at as string) || userInOrg?.createdAt || new Date().toISOString(),
             };
-            // Only overwrite local password if remote passcode is non-empty
             if (!remoteStaff.passcode && userInOrg?.password) {
               syncedAccount.password = userInOrg.password;
             }
             userInOrg = syncedAccount;
 
-            // Cache into martpos_org_staff_accounts for offline resilience
             const updatedStaff = staff.filter(
               (s) =>
                 !(
@@ -553,7 +585,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     if (userInOrg) {
-      if (userInOrg.password !== password) {
+      if (!userInOrg.password || userInOrg.password !== password) {
         return { success: false, error: 'Incorrect password. Please try again.' };
       }
       if (userInOrg.role !== role) {
@@ -565,12 +597,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const latestModules = userInOrg.allowed_modules;
       const latestCounter = userInOrg.assigned_counter;
 
-      // Package-aware concurrent session lock (e.g. single counter = 1 active session across Web & Desktop)
+      // Package-aware concurrent session lock (blocks same user at 2 places AND enforces org counter limit)
       const lockRes = await claimOrgSession({
         orgId: userInOrg.orgId,
         username: userInOrg.username,
         role: userInOrg.role,
         counterCode: latestCounter || 'counter-1',
+        maxCounters: resolvedOrgSub?.max_counters,
       });
       if (!lockRes.allowed) {
         return { success: false, error: lockRes.error || 'Concurrent session limit reached for your plan.' };
@@ -584,12 +617,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         full_name: userInOrg.fullName,
         storeName: userInOrg.orgName,
         role: userInOrg.role,
+        plan: resolvedOrgSub?.plan as WebUser['plan'] | undefined,
+        maxCounters: resolvedOrgSub?.max_counters,
+        trialEndsAt: (resolvedOrgSub?.expires_at || resolvedOrgSub?.trial_ends_at) ?? undefined,
         allowed_modules: latestModules,
         assigned_counter: latestCounter,
       };
       const token = `zent_role_${Date.now()}`;
       localStorage.setItem('martpos_token', token);
       localStorage.setItem('martpos_user', JSON.stringify(webUser));
+      await hydrateOrgSnapshotFromCloud(userInOrg.orgId);
       set({ user: webUser, currentUser: webUser, token, isAuthenticated: true });
 
       if (sbLogin && isSupabaseConfigured) {
@@ -607,9 +644,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return { success: true };
     }
 
-    // 2. Try Supabase Auth if Admin is logging in with email
+    // 2. Try Supabase Auth ONLY when Admin is logging in with email
     const sb = getSupabase();
-    if (sb && cleanUser.includes('@')) {
+    if (sb && role === 'admin' && cleanUser.includes('@')) {
       try {
         const { data, error } = await sb.auth.signInWithPassword({ email: cleanUser, password });
         if (error || !data.user || !data.session) {
@@ -633,10 +670,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           return { success: false, error: 'Invalid organization name for this account.' };
         }
 
+        const { data: subRow } = await sb
+          .from('subscriptions')
+          .select('plan, max_counters, status, license_key, trial_ends_at, expires_at')
+          .eq('org_id', orgRow.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (subRow) {
+          try {
+            if (subRow.license_key && subRow.status === 'active') {
+              localStorage.setItem(`martpos_license_key_${orgRow.id}`, String(subRow.license_key));
+            } else if (!subRow.license_key) {
+              localStorage.removeItem(`martpos_license_key_${orgRow.id}`);
+            }
+          } catch {
+            // ignore
+          }
+        }
+
         const lockRes = await claimOrgSession({
           orgId: orgRow.id as string,
           username: cleanUser,
           role: 'admin',
+          maxCounters: subRow?.max_counters,
         });
         if (!lockRes.allowed) {
           await sb.auth.signOut();
@@ -653,9 +711,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           full_name: fullName,
           storeName: orgRow.name as string,
           role: 'admin',
+          plan: subRow?.plan as WebUser['plan'] | undefined,
+          maxCounters: subRow?.max_counters,
+          trialEndsAt: (subRow?.expires_at || subRow?.trial_ends_at) ?? undefined,
         };
         localStorage.setItem('martpos_token', data.session.access_token);
         localStorage.setItem('martpos_user', JSON.stringify(webUser));
+        await hydrateOrgSnapshotFromCloud(orgRow.id as string);
         set({ user: webUser, currentUser: webUser, token: data.session.access_token, isAuthenticated: true });
         return { success: true };
       } catch {
