@@ -120,7 +120,7 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
               Complaint Successfully Registered!
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Aap ne successfully complaint darj kar di hai. <strong>24 se 48 hours</strong> me hamari team aap se email (<strong>{contactEmail}</strong>) par contact karegi.
+              Your complaint has been successfully registered. Our support team will contact you at <strong>{contactEmail}</strong> within <strong>24 to 48 hours</strong>.
             </p>
             <button
               type="button"
