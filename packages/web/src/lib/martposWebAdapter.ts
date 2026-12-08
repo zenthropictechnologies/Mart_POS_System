@@ -15,6 +15,7 @@
 import type { MartposApi } from '@shared/types/api';
 import type { Result, AppInfo, DBHealth } from '@shared/types/app';
 import { parseSqliteBackupToTables } from '@/lib/sqliteRestore';
+import { activateEnterpriseLicense, getStoredLicenseKey } from '@/lib/licenseVerifier';
 import type {
   CategoryRow,
   BrandRow,
@@ -85,7 +86,7 @@ import type {
   ReportFilterParams,
   ExportResult,
 } from '@shared/types/reports';
-import type { LicenseStatus } from '@shared/types/licensing';
+import type { LicenseStatus, ActivationResult } from '@shared/types/licensing';
 import type { BackupMetadata, DatabaseStats, BackupValidationResult, RestoreResult } from '@shared/types/backup';
 import type { PrinterDeviceInfo, TestPrintResult, PrintSilentResult } from '@shared/types/hardware';
 import type { AppNotification } from '@shared/types/notifications';
@@ -272,7 +273,7 @@ export function initMartposWebAdapter(): MartposApi {
         for (const p of products) {
           const variants = p.variants || [];
           for (const v of variants) {
-            stockValuation += (v.purchase_price_minor || 0) * (v.available_stock || 0);
+            stockValuation += Math.round(((v.purchase_price_minor || 0) * (v.available_stock || 0)) / 1000);
             if ((v.available_stock || 0) <= (v.min_stock_alert || 5)) {
               lowStock++;
             }
@@ -902,7 +903,7 @@ export function initMartposWebAdapter(): MartposApi {
 
         for (const p of products) {
           for (const v of p.variants || []) {
-            totalValuation += (v.purchase_price_minor || 0) * (v.available_stock || 0);
+            totalValuation += Math.round(((v.purchase_price_minor || 0) * (v.available_stock || 0)) / 1000);
             if ((v.available_stock || 0) <= (v.min_stock_alert || 5)) {
               lowStockCount++;
             }
@@ -1155,7 +1156,11 @@ export function initMartposWebAdapter(): MartposApi {
         const now = new Date().toISOString();
         const poNum = `PO-2026-${String(purchases.length + 1).padStart(3, '0')}`;
 
-        const total = input.items.reduce((s, it) => s + (it.unit_cost_minor * it.quantity), 0);
+        const subtotal = input.items.reduce(
+          (s, it) => s + Math.round((it.unit_cost_minor * it.quantity) / 1000),
+          0,
+        );
+        const total = Math.max(0, subtotal - (input.discount_minor || 0) + (input.tax_minor || 0));
         const supplier = suppliers.find((s) => s.id === input.supplier_id);
 
         // Increase product stock
@@ -1177,16 +1182,28 @@ export function initMartposWebAdapter(): MartposApi {
           setStored('suppliers', suppliers);
         }
 
-        const purchaseItems: PurchaseItemRow[] = input.items.map((it, idx) => ({
-          id: Date.now() + idx,
-          purchase_id: Date.now(),
-          variant_id: it.variant_id,
-          quantity: it.quantity,
-          unit_cost_minor: it.unit_cost_minor,
-          line_total_minor: it.unit_cost_minor * it.quantity,
-          product_name: 'Product',
-          variant_name: 'Variant',
-        }));
+        const purchaseItems: PurchaseItemRow[] = input.items.map((it, idx) => {
+          let pName = 'Product';
+          let vName = 'Variant';
+          for (const p of products) {
+            const v = (p.variants || []).find((vr) => vr.id === it.variant_id);
+            if (v) {
+              pName = p.name;
+              vName = v.variant_name;
+              break;
+            }
+          }
+          return {
+            id: Date.now() + idx,
+            purchase_id: Date.now(),
+            variant_id: it.variant_id,
+            quantity: it.quantity,
+            unit_cost_minor: it.unit_cost_minor,
+            line_total_minor: Math.round((it.unit_cost_minor * it.quantity) / 1000),
+            product_name: pName,
+            variant_name: vName,
+          };
+        });
 
         const newPo: PurchaseRow = {
           id: Date.now(),
@@ -1194,7 +1211,7 @@ export function initMartposWebAdapter(): MartposApi {
           supplier_id: input.supplier_id,
           supplier_name: supplier?.name ?? 'Supplier',
           supplier_invoice_number: input.supplier_invoice_number ?? null,
-          subtotal_minor: total,
+          subtotal_minor: subtotal,
           discount_minor: input.discount_minor || 0,
           tax_minor: input.tax_minor || 0,
           total_minor: total,
@@ -2030,35 +2047,103 @@ export function initMartposWebAdapter(): MartposApi {
     licensing: {
       getStatus: async () => {
         let storeName = 'Organization';
+        let orgId = 'default';
         let trialEndsAt: string | undefined;
+        let plan = 'free_trial';
         try {
           const raw = localStorage.getItem('martpos_user');
           if (raw) {
-            const u = JSON.parse(raw) as { storeName?: string; trialEndsAt?: string };
+            const u = JSON.parse(raw) as {
+              orgId?: string;
+              storeName?: string;
+              trialEndsAt?: string;
+              plan?: string;
+            };
+            if (u.orgId) orgId = u.orgId;
             if (u.storeName) storeName = u.storeName;
+            if (u.plan) plan = u.plan;
             trialEndsAt = u.trialEndsAt;
+          }
+          const metaRaw = localStorage.getItem(`martpos_license_meta_${orgId}`);
+          if (metaRaw) {
+            const meta = JSON.parse(metaRaw) as { expiresAt?: string; plan?: string };
+            if (meta.expiresAt) trialEndsAt = meta.expiresAt;
+            if (meta.plan) plan = meta.plan;
           }
         } catch {
           // ignore
         }
+
+        const sb = getSupabase();
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (sb && uuidRegex.test(orgId)) {
+          try {
+            const { data: sub } = await sb
+              .from('subscriptions')
+              .select('plan, status, expires_at, trial_ends_at, license_key')
+              .eq('org_id', orgId)
+              .maybeSingle();
+            if (sub) {
+              plan = String(sub.plan || plan);
+              const remoteEnd = sub.expires_at || sub.trial_ends_at;
+              if (remoteEnd) trialEndsAt = String(remoteEnd);
+              if (sub.license_key && !getStoredLicenseKey(orgId)) {
+                localStorage.setItem(`martpos_license_key_${orgId}`, String(sub.license_key));
+              }
+            }
+          } catch {
+            // fallback to local
+          }
+        }
+
+        const hasKey = Boolean(getStoredLicenseKey(orgId)) || (plan !== 'free_trial' && Boolean(trialEndsAt));
         const msLeft = trialEndsAt ? new Date(trialEndsAt).getTime() - Date.now() : 7 * 86400000;
         const daysLeft = Math.max(0, Math.ceil(msLeft / 86400000));
         const active = msLeft > 0;
         return ok<LicenseStatus>({
-          status: active ? 'TRIAL' : 'EXPIRED',
+          status: !active ? 'EXPIRED' : hasKey ? 'VALID' : 'TRIAL',
           is_active: active,
           days_remaining: daysLeft,
+          expires_at: trialEndsAt,
           customer_name: storeName,
+          business_name: storeName,
           machine_code: 'MARTPOS-WEB-CLOUD-2026',
-          message: active
-            ? `Active Cloud License (${daysLeft} day(s) remaining)`
-            : 'License expired — activation required',
+          message: !active
+            ? 'License expired — activation required'
+            : hasKey
+              ? `Enterprise License Active (${plan}, ${daysLeft} day(s) remaining)`
+              : `7-Day Free Trial (${daysLeft} day(s) remaining)`,
         });
       },
       getMachineCode: async () => ok('MARTPOS-WEB-CLOUD-2026'),
-      activate: async () =>
-        fail('Please activate your Enterprise License Key via the License Activation Gate.'),
-      deactivate: async () => ok(undefined),
+      activate: async (licenseKey: string) => {
+        let curOrg: { orgId?: string; storeName?: string; username?: string } = {};
+        try {
+          const raw = localStorage.getItem('martpos_user');
+          if (raw) curOrg = JSON.parse(raw) as { orgId?: string; storeName?: string; username?: string };
+        } catch {
+          // ignore
+        }
+        const res = await activateEnterpriseLicense(licenseKey, curOrg);
+        if (!res.success || !res.status) {
+          return fail(res.error || 'Failed to activate license key.');
+        }
+        return ok<ActivationResult>({
+          success: true,
+          status: res.status,
+        });
+      },
+      deactivate: async () => {
+        try {
+          const raw = localStorage.getItem('martpos_user');
+          const orgId = raw ? (JSON.parse(raw) as { orgId?: string }).orgId || 'default' : 'default';
+          localStorage.removeItem(`martpos_license_key_${orgId}`);
+          localStorage.removeItem(`martpos_license_meta_${orgId}`);
+        } catch {
+          // ignore
+        }
+        return ok(undefined);
+      },
     },
 
     // ─── Backup & Disaster Recovery ─────────────────────────────────────────

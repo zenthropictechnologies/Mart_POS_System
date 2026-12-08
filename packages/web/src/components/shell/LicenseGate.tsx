@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ENV_CONFIG } from '@/config/env';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
+import { activateEnterpriseLicense } from '@/lib/licenseVerifier';
 import type { PlanId } from '@shared/constants/plans';
 
 interface LicenseCheckState {
@@ -41,7 +42,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
           sb.from('organizations').select('status').eq('id', currentUser.orgId).maybeSingle(),
           sb
             .from('subscriptions')
-            .select('plan, status, trial_ends_at, max_counters')
+            .select('plan, status, trial_ends_at, expires_at, license_key, max_counters')
             .eq('org_id', currentUser.orgId)
             .maybeSingle(),
         ]);
@@ -69,8 +70,9 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
             return;
           }
 
-          if (sub.trial_ends_at) {
-            const msLeft = new Date(String(sub.trial_ends_at)).getTime() - Date.now();
+          const effectiveEnd = sub.expires_at || sub.trial_ends_at;
+          if (effectiveEnd) {
+            const msLeft = new Date(String(effectiveEnd)).getTime() - Date.now();
             const daysLeft = Math.ceil(msLeft / 86400000);
             if (msLeft <= 0) {
               setState({
@@ -136,30 +138,34 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
     setKeyError(null);
     setActivating(true);
 
-    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
-    try {
-      const res = await fetch(`${apiBase}/api/v1/licensing/activate-key`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-org-id': currentUser?.orgId || '',
-        },
-        body: JSON.stringify({ licenseKey: keyInput.trim() }),
-      });
-      const json = (await res.json()) as { success?: boolean; error?: string };
-      if (!res.ok || !json.success) {
-        setKeyError(json.error || 'Invalid or tampered license key.');
-        setActivating(false);
-        return;
+    if (ENV_CONFIG.apiUrl) {
+      try {
+        const res = await fetch(`${ENV_CONFIG.apiUrl}/api/v1/licensing/activate-key`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-org-id': currentUser?.orgId || '',
+          },
+          body: JSON.stringify({ licenseKey: keyInput.trim() }),
+        });
+        const json = (await res.json()) as { success?: boolean; error?: string };
+        if (res.ok && json.success) {
+          setActivating(false);
+          await checkLicense();
+          return;
+        }
+      } catch {
+        // Fallback to direct verified activation
       }
-      setActivating(false);
-      await checkLicense();
-    } catch {
-      setKeyError(
-        'Cannot reach Zenthropic License Server to verify key signature. Contact Zenthropic Master Admin.',
-      );
-      setActivating(false);
     }
+
+    const res = await activateEnterpriseLicense(keyInput.trim(), currentUser ?? undefined);
+    setActivating(false);
+    if (!res.success) {
+      setKeyError(res.error || 'Invalid or expired license key.');
+      return;
+    }
+    await checkLicense();
   };
 
   if (state.locked) {

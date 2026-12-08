@@ -493,19 +493,37 @@ export function App(): React.JSX.Element {
     } catch {
       // Fallback
     }
+    const expiresIso = new Date(Date.now() + days * 86400000).toISOString();
     const payloadB64 = btoa(
       JSON.stringify({
         orgId: mart.orgId,
         plan: mart.plan,
         maxCounters: mart.maxCounters,
         machineCode: machine || undefined,
-        expiresAt: new Date(Date.now() + days * 86400000).toISOString(),
+        expiresAt: expiresIso,
       }),
     );
     const key = `ZENT.${payloadB64}.SIGNED`;
+    const cfg = ENVS[env];
+    const sb = createClient(cfg.url, cfg.anon);
+    await sb.from('subscriptions').upsert(
+      {
+        org_id: mart.orgId,
+        system_slug: mart.productSlug || 'mart_pos',
+        plan: mart.plan || 'single',
+        max_counters: mart.maxCounters || 1,
+        license_key: key,
+        expires_at: expiresIso,
+        trial_ends_at: expiresIso,
+        status: 'active',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'org_id' },
+    );
     setIssuedKey({ orgName: mart.name, key });
-    setMessage(`License key generated for ${mart.name} (${days} days).`);
+    setMessage(`License key generated & synced for ${mart.name} (${days} days).`);
     await recordAudit('LICENSE_ISSUED', mart.name, `Plan=${mart.plan}, Days=${days}`, mart.orgId);
+    await loadData();
   };
 
   const handleVerifyKey = (): void => {
