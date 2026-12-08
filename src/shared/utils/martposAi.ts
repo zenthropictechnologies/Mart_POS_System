@@ -137,7 +137,56 @@ export function answerMartPosAiQuestion(
       : `${storeName} — Live AI Inventory & Margin Summary:\n• Active SKUs: ${report.totalActiveSkus}\n• Total Cost Valuation: PKR ${report.totalInventoryCostPkr.toLocaleString()}\n• Total Retail Valuation: PKR ${report.totalRetailValuePkr.toLocaleString()}\n• Projected Gross Profit Pool: PKR ${potentialProfit.toLocaleString()}\n• Low-Stock Reorder Alerts: ${report.lowStockCount}`;
   }
 
+  if (q.includes('package') || q.includes('plan') || q.includes('price') || q.includes('pricing') || q.includes('counter') || q.includes('kitne') || q.includes('rate')) {
+    return answerMartPosSalesAiQuestion(question);
+  }
+
   return ur
-    ? `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Low stock items kaun se hain?"\n• "Reorder suggestions do"\n• "Slow moving stock dikhao"\n• "Inventory value aur profit summary do"`
-    : `I am MartPOS AI for ${storeName}. You can ask me in English or Roman Urdu about:\n• Which items are low in stock or need reordering?\n• Which slow-moving items are tying up capital?\n• What is my total inventory value and projected profit margin?`;
+    ? `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Low stock items kaun se hain?"\n• "Reorder suggestions do"\n• "Slow moving stock dikhao"\n• "Inventory value aur profit summary do"\n• "MartPOS packages aur pricing batao"`
+    : `I am MartPOS AI for ${storeName}. You can ask me in English or Roman Urdu about:\n• Which items are low in stock or need reordering?\n• Which slow-moving items are tying up capital?\n• What is my total inventory value and projected profit margin?\n• MartPOS packages, counter limits, and pricing?`;
+}
+
+export function answerMartPosSalesAiQuestion(question: string): string {
+  const q = question.toLowerCase();
+  const ur = isRomanUrduQuery(q);
+
+  if (q.includes('trial') || q.includes('free') || q.includes('demo') || q.includes('muft')) {
+    return ur
+      ? 'MartPOS 7-Day Free Trial bilkul muft hai (Rs. 0):\n• 1 Counter + Full POS & Inventory access\n• Barcode printing, Khata ledger, aur Financial Reports\n• Web Portal aur Desktop App (.exe) dono par test kar sakte hain\n• Trial khatam hone par aap kisi bhi paid package par upgrade kar sakte hain.'
+      : 'The MartPOS 7-Day Free Trial is completely free (PKR 0):\n• Includes 1 Counter with full POS Billing, Inventory Ledger, Customer Khata, Barcode Labels, and Financial Reports\n• Works on both Web Cloud and Windows Desktop (.exe)\n• Seamless upgrade to any paid plan after 7 days.';
+  }
+
+  if (q.includes('offline') || q.includes('desktop') || q.includes('sqlite') || q.includes('internet')) {
+    return ur
+      ? 'Offline Desktop Only Package (Rs. 5,000/month ya Rs. 50,000/year):\n• 100% Offline SQLite database — bina internet ke tez billing\n• 1 Checkout Counter + Direct Thermal Receipt & 50x25mm Barcode Printing\n• .db Backup & Safe Restore support\n• Agar aapko remote cloud dashboard aur multi-counter sync chahiye to Single Counter (Rs. 10,000/mo) ya Growth (Rs. 20,000/mo) best hai.'
+      : 'Offline Desktop Only Plan (PKR 5,000/mo or PKR 50,000/yr):\n• 1 Counter running 100% offline on local SQLite — zero internet required\n• Direct 80mm thermal receipt & 50x25mm barcode label printing\n• Instant .db backup & restore\n• Need remote web access or multi-counter sync? Choose Single Counter (PKR 10,000/mo) or Growth 3-Counter (PKR 20,000/mo).';
+  }
+
+  if (q.includes('growth') || q.includes('3 counter') || q.includes('three') || q.includes('supermart') || q.includes('6 counter') || q.includes('enterprise') || q.includes('custom')) {
+    return ur
+      ? 'Multi-Counter MartPOS Packages:\n• Growth (3 Counters): Rs. 20,000/mo (Rs. 220,000/yr) — 3 active counters/staff, Web + Desktop cloud sync, Role-based access (Admin, Manager, Cashier, Finance), AI Inventory Insights.\n• SuperMart (6 Counters): Rs. 35,000/mo (Rs. 400,000/yr) — High-volume supermarkets, 6 concurrent counters, priority support.\n• Enterprise Custom (8+ Counters): Rs. 45,000/mo (Rs. 500,000/yr) — Unlimited/custom counters, multi-branch telemetry & dedicated onboarding.'
+      : 'Multi-Counter MartPOS Plans:\n• Growth (3 Counters) — PKR 20,000/mo or PKR 220,000/yr: 3 active counters, Web + Desktop sync, role-based access, and AI Insights.\n• SuperMart (6 Counters) — PKR 35,000/mo or PKR 400,000/yr: Built for busy supermarkets with 6 concurrent counters and priority support.\n• Enterprise Custom (8+ Counters) — PKR 45,000/mo or PKR 500,000/yr: Custom counter capacity, multi-branch telemetry, and dedicated Zenthropic onboarding.';
+  }
+
+  if (q.includes('package') || q.includes('plan') || q.includes('price') || q.includes('pricing') || q.includes('cost') || q.includes('rate') || q.includes('counter')) {
+    return ur
+      ? 'MartPOS Official Packages (Zenthropic Technologies):\n1. 7-Day Free Trial — Rs. 0 (1 Counter)\n2. Offline Desktop Only — Rs. 5,000/mo | Rs. 50,000/yr (1 Counter SQLite)\n3. Single Counter — Rs. 10,000/mo | Rs. 100,000/yr (1 Counter Web + Desktop)\n4. Growth — Rs. 20,000/mo | Rs. 220,000/yr (3 Counters)\n5. SuperMart — Rs. 35,000/mo | Rs. 400,000/yr (6 Counters)\n6. Enterprise Custom — Rs. 45,000/mo | Rs. 500,000/yr (8+ Counters)\n\nYearly billing par up to 2 months free discount milta hai!'
+      : 'MartPOS Official Packages & Pricing:\n1. 7-Day Free Trial — PKR 0 (1 Counter)\n2. Offline Desktop Only — PKR 5,000/mo | PKR 50,000/yr (1 Counter, Local SQLite)\n3. Single Counter — PKR 10,000/mo | PKR 100,000/yr (1 Counter, Web + Desktop Cloud)\n4. Growth — PKR 20,000/mo | PKR 220,000/yr (3 Counters, Most Popular)\n5. SuperMart — PKR 35,000/mo | PKR 400,000/yr (6 Counters)\n6. Enterprise Custom — PKR 45,000/mo | PKR 500,000/yr (8+ Counters)\n\nYearly billing saves up to 2 months!';
+  }
+
+  if (q.includes('role') || q.includes('staff') || q.includes('login') || q.includes('permission') || q.includes('cashier') || q.includes('manager')) {
+    return ur
+      ? 'MartPOS me 4 built-in roles hain:\n• Admin: Full store control, settings, license, aur staff management\n• Manager: Inventory, purchases, suppliers, aur operations\n• Cashier: Fast POS billing, returns, aur assigned counter checkout\n• Finance: Cash management, expenses, aur tax/profit reports\nAdmin har staff member ke module permissions aur counter limit Users & Roles se control kar sakta hai.'
+      : 'MartPOS includes 4 role-based access levels:\n• Admin: Full system control, licensing, settings, and staff permissions\n• Manager: Inventory, purchases, suppliers, and daily operations\n• Cashier: Fast POS checkout, barcode billing, and customer returns\n• Finance: Cash drawer reconciliation, expenses, and financial reports\nYour active package defines how many counters/staff accounts can operate simultaneously.';
+  }
+
+  if (q.includes('feature') || q.includes('barcode') || q.includes('khata') || q.includes('report') || q.includes('kya')) {
+    return ur
+      ? 'MartPOS Enterprise Features:\n• Sub-millisecond Barcode POS (hold bills, split payments, discounts)\n• 50x25mm Thermal Barcode Sticker Printing & Queue\n• Double-entry Inventory & Supplier Purchase Orders\n• Customer Khata (Udhar) & Recovery Ledger\n• 7 Detailed Financial Reports + AI Stock Insights\n• Offline SQLite Desktop (.exe) + Cloud Web Portal sync'
+      : 'Key MartPOS Enterprise Features:\n• High-speed Barcode POS with held bills, split tenders & returns\n• 50x25mm Thermal Barcode Label Generator & Print Queue\n• Traceable Inventory Ledger, Supplier POs & Low-Stock Alerts\n• Customer Credit (Khata) & Supplier Payables Tracking\n• 7 Financial & Tax Reports + AI Reorder Forecasting\n• Available on both Windows Desktop (.exe) and Cloud Web Portal';
+  }
+
+  return ur
+    ? 'Assalam-o-Alaikum! Main MartPOS AI Assistant hoon (Zenthropic Technologies). Aap mujh se pooch sakte hain:\n• "Sab packages aur prices batao"\n• "3 counters ke liye kaun sa plan best hai?"\n• "Offline Desktop vs Cloud Web me kya farq hai?"\n• "Roles, counters aur features kaise kaam karte hain?"'
+    : 'Hello! I am the MartPOS AI Assistant by Zenthropic Technologies. Ask me anything about:\n• All MartPOS packages, counter limits & PKR pricing\n• Comparing 1-Counter, Growth (3-Counter), SuperMart (6-Counter) & Enterprise plans\n• Offline Desktop (.exe) vs Cloud Web Portal\n• Roles, barcode printing, Khata ledger, and reports';
 }

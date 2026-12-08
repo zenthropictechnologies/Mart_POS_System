@@ -6,11 +6,24 @@ import { LoadingState } from '@renderer/components/ui/LoadingState';
 import { EmptyState } from '@renderer/components/ui/EmptyState';
 import { useUsersStore } from '@renderer/stores/usersStore';
 import { useAuthStore } from '@renderer/stores/authStore';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { UserModal } from './UserModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { UserPermissionsModal } from './UserPermissionsModal';
 import type { PublicUser } from '@shared/types/auth';
-import { UserPlus, KeyRound, Edit2, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
+import { UserPlus, KeyRound, Edit2, ShieldAlert, ShieldCheck, Users, Monitor } from 'lucide-react';
+
+const PLAN_LABELS: Record<string, string> = {
+  free_trial: '7-Day Free Trial',
+  trial: '7-Day Free Trial',
+  offline_single: 'Offline Desktop Only',
+  single: 'Single Counter',
+  single_counter: 'Single Counter',
+  three_counters: 'Growth (3 Counters)',
+  six_counters: 'SuperMart (6 Counters)',
+  custom: 'Enterprise Custom',
+  enterprise: 'Enterprise Custom',
+};
 
 export function UsersPage(): React.JSX.Element {
   const { users, isLoading, loadUsers } = useUsersStore();
@@ -20,10 +33,57 @@ export function UsersPage(): React.JSX.Element {
   const [userToEdit, setUserToEdit] = useState<PublicUser | null>(null);
   const [userToReset, setUserToReset] = useState<PublicUser | null>(null);
   const [userToPermissions, setUserToPermissions] = useState<PublicUser | null>(null);
+  const [planTier, setPlanTier] = useState<string>('single');
+  const [maxCounters, setMaxCounters] = useState<number>(1);
+  const [activeSessionCount, setActiveSessionCount] = useState<number>(0);
 
   useEffect(() => {
     void loadUsers();
   }, [loadUsers]);
+
+  useEffect(() => {
+    let active = true;
+    const loadQuota = async () => {
+      try {
+        const raw = localStorage.getItem('martpos_user');
+        const parsed = raw ? (JSON.parse(raw) as { orgId?: string; storeName?: string; maxCounters?: number; plan?: string }) : {};
+        if (typeof parsed.maxCounters === 'number' && parsed.maxCounters >= 1 && active) {
+          setMaxCounters(parsed.maxCounters);
+        }
+        if (parsed.plan && active) setPlanTier(parsed.plan);
+
+        const sb = getSupabase();
+        if (sb && isSupabaseConfigured && (parsed.orgId || parsed.storeName)) {
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          const query = parsed.orgId && uuidRegex.test(parsed.orgId)
+            ? sb.from('organizations').select('id, plan_tier, max_counters').eq('id', parsed.orgId).maybeSingle()
+            : sb.from('organizations').select('id, plan_tier, max_counters').ilike('name', parsed.storeName || '').limit(1).maybeSingle();
+          const { data: orgRow } = await query;
+          if (orgRow && active) {
+            if (orgRow.plan_tier) setPlanTier(String(orgRow.plan_tier));
+            if (typeof orgRow.max_counters === 'number' && orgRow.max_counters >= 1) {
+              setMaxCounters(orgRow.max_counters);
+            }
+            const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+            const { count } = await sb
+              .from('active_sessions')
+              .select('id', { count: 'exact', head: true })
+              .eq('org_id', orgRow.id)
+              .gte('last_heartbeat', twoMinAgo);
+            if (typeof count === 'number' && active) {
+              setActiveSessionCount(count);
+            }
+          }
+        }
+      } catch {
+        // offline fallback
+      }
+    };
+    void loadQuota();
+    return () => {
+      active = false;
+    };
+  }, [users.length]);
 
   if (!can('users.view')) {
     return (
@@ -66,6 +126,59 @@ export function UsersPage(): React.JSX.Element {
           ) : undefined
         }
       />
+
+      {/* Package & Counter Quota Banner */}
+      {(() => {
+        const activeStaffCount = users.filter((u) => u.is_active && u.role !== 'admin').length;
+        const usedCounters = Math.max(activeStaffCount, activeSessionCount);
+        const remainingCounters = Math.max(0, maxCounters - activeStaffCount);
+        const pct = Math.min(100, Math.round((activeStaffCount / Math.max(1, maxCounters)) * 100));
+        const planTitle = PLAN_LABELS[planTier.toLowerCase()] || planTier.replace(/_/g, ' ').toUpperCase();
+        return (
+          <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 via-white to-emerald-50/60 p-4 shadow-xs dark:border-amber-500/25 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <Monitor className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Active Package: <span className="text-amber-600 dark:text-amber-400">{planTitle}</span>
+                    </h3>
+                    <Badge variant={remainingCounters > 0 ? 'success' : 'warning'}>
+                      {remainingCounters > 0
+                        ? `${remainingCounters} Counter Slot${remainingCounters > 1 ? 's' : ''} Available`
+                        : 'Counter Limit Reached'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                    Your package includes <strong>{maxCounters} Counter{maxCounters > 1 ? 's' : ''}</strong>. Currently{' '}
+                    <strong>{activeStaffCount}</strong> staff counter account{activeStaffCount === 1 ? '' : 's'} active
+                    {activeSessionCount > 0 ? ` (${activeSessionCount} live terminal session${activeSessionCount === 1 ? '' : 's'} online)` : ''}.
+                  </p>
+                </div>
+              </div>
+              <div className="w-full md:w-64 shrink-0 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-slate-600 dark:text-slate-400">Counters Active</span>
+                  <span className="text-slate-900 dark:text-white font-mono">
+                    {usedCounters} / {maxCounters}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      pct >= 100 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="rounded-2xl border border-surface-border bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
         {isLoading ? (

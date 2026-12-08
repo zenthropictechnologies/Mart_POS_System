@@ -481,46 +481,89 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return { success: false, error: 'Please enter both username and password.' };
     }
 
-    // 1. Check org-scoped staff accounts created by Org Admin
+    // 1. Check org-scoped staff accounts (local cache + live Supabase org_staff sync)
     const staff = getStoredStaff();
-    const userInOrg = staff.find(
+    let userInOrg = staff.find(
       (s) =>
         s.orgName.toLowerCase() === cleanOrg.toLowerCase() &&
         s.username.toLowerCase() === cleanUser,
     );
+
+    const sbLogin = getSupabase();
+    if (sbLogin && isSupabaseConfigured) {
+      try {
+        const { data: orgRow } = await sbLogin
+          .from('organizations')
+          .select('id, name, max_counters, plan_tier')
+          .ilike('name', cleanOrg)
+          .limit(1)
+          .maybeSingle();
+
+        if (orgRow?.id) {
+          const { data: remoteStaff } = await sbLogin
+            .from('org_staff')
+            .select('id, username, full_name, role, passcode, allowed_modules, assigned_counter, is_active, created_at')
+            .eq('org_id', orgRow.id)
+            .ilike('username', cleanUser)
+            .limit(1)
+            .maybeSingle();
+
+          if (remoteStaff) {
+            if (remoteStaff.is_active === false) {
+              return { success: false, error: 'This staff account is deactivated. Contact your store administrator.' };
+            }
+            const syncedAccount: StaffAccount = {
+              id: (remoteStaff.id as string) || userInOrg?.id || `stf_${Date.now()}`,
+              orgId: orgRow.id as string,
+              orgName: (orgRow.name as string) || cleanOrg,
+              username: (remoteStaff.username as string) || cleanUser,
+              fullName: (remoteStaff.full_name as string) || userInOrg?.fullName || cleanUser,
+              password: (remoteStaff.passcode as string) || userInOrg?.password || '',
+              role: (remoteStaff.role as StaffRole) || userInOrg?.role || 'cashier',
+              allowed_modules: Array.isArray(remoteStaff.allowed_modules)
+                ? (remoteStaff.allowed_modules as string[])
+                : userInOrg?.allowed_modules,
+              assigned_counter:
+                typeof remoteStaff.assigned_counter === 'string'
+                  ? remoteStaff.assigned_counter
+                  : userInOrg?.assigned_counter,
+              createdAt: (remoteStaff.created_at as string) || userInOrg?.createdAt || new Date().toISOString(),
+            };
+            // Only overwrite local password if remote passcode is non-empty
+            if (!remoteStaff.passcode && userInOrg?.password) {
+              syncedAccount.password = userInOrg.password;
+            }
+            userInOrg = syncedAccount;
+
+            // Cache into martpos_org_staff_accounts for offline resilience
+            const updatedStaff = staff.filter(
+              (s) =>
+                !(
+                  (s.orgId === syncedAccount.orgId || s.orgName.toLowerCase() === syncedAccount.orgName.toLowerCase()) &&
+                  s.username.toLowerCase() === cleanUser
+                ),
+            );
+            updatedStaff.push(syncedAccount);
+            saveStoredStaff(updatedStaff);
+          }
+        }
+      } catch {
+        // Offline fallback to local cache
+      }
+    }
 
     if (userInOrg) {
       if (userInOrg.password !== password) {
         return { success: false, error: 'Incorrect password. Please try again.' };
       }
       if (userInOrg.role !== role) {
-        return { success: false, error: 'Please select your correct role.' };
+        return {
+          success: false,
+          error: `Role mismatch: this account is registered as "${userInOrg.role}", not "${role}". Please select the correct role.`,
+        };
       }
-      // Fetch latest org-isolated allowed_modules & assigned_counter from Supabase if online
-      let latestModules = userInOrg.allowed_modules;
-      let latestCounter = userInOrg.assigned_counter;
-      const sbLogin = getSupabase();
-      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      if (sbLogin && isSupabaseConfigured && uuidRegex.test(userInOrg.orgId)) {
-        try {
-          const { data: remoteStaff } = await sbLogin
-            .from('org_staff')
-            .select('allowed_modules, assigned_counter')
-            .eq('org_id', userInOrg.orgId)
-            .eq('username', userInOrg.username.toLowerCase())
-            .maybeSingle();
-          if (remoteStaff) {
-            if (Array.isArray(remoteStaff.allowed_modules)) {
-              latestModules = remoteStaff.allowed_modules as string[];
-            }
-            if (typeof remoteStaff.assigned_counter === 'string') {
-              latestCounter = remoteStaff.assigned_counter;
-            }
-          }
-        } catch {
-          // Offline fallback to local values
-        }
-      }
+      const latestModules = userInOrg.allowed_modules;
+      const latestCounter = userInOrg.assigned_counter;
 
       // Package-aware concurrent session lock (e.g. single counter = 1 active session across Web & Desktop)
       const lockRes = await claimOrgSession({

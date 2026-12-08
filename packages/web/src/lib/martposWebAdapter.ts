@@ -1763,15 +1763,59 @@ export function initMartposWebAdapter(): MartposApi {
         const users = getStored<PublicUser[]>('users', []);
         const idx = users.findIndex((u) => u.id === input.id);
         if (idx !== -1) {
-          users[idx] = {
+          const updated: PublicUser = {
             ...users[idx]!,
             full_name: input.full_name ?? users[idx]!.full_name,
             role: input.role ?? users[idx]!.role,
             is_active: input.is_active !== undefined ? input.is_active : users[idx]!.is_active,
+            assigned_counter: input.assigned_counter !== undefined ? input.assigned_counter : users[idx]!.assigned_counter,
             updated_at: new Date().toISOString(),
           };
+          users[idx] = updated;
           setStored('users', users);
-          return ok(users[idx]!);
+
+          // Sync role / full_name / status / assigned_counter to martpos_org_staff_accounts + Supabase org_staff
+          try {
+            const curUserRaw = localStorage.getItem('martpos_user');
+            const curUser = curUserRaw
+              ? (JSON.parse(curUserRaw) as { orgId?: string; storeName?: string })
+              : {};
+            const curOrgId = curUser.orgId || getCurrentOrgScope();
+            const staffRaw = localStorage.getItem('martpos_org_staff_accounts');
+            const staffList = staffRaw ? (JSON.parse(staffRaw) as Array<Record<string, unknown>>) : [];
+            for (const s of staffList) {
+              if (
+                (s.orgId === curOrgId || String(s.orgName || '').toLowerCase() === String(curUser.storeName || '').toLowerCase()) &&
+                String(s.username).toLowerCase() === updated.username.toLowerCase()
+              ) {
+                s.fullName = updated.full_name;
+                s.role = updated.role;
+                if (updated.assigned_counter !== undefined) s.assigned_counter = updated.assigned_counter;
+              }
+            }
+            localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
+
+            const sb = getSupabase();
+            if (sb && curOrgId) {
+              const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              if (uuidRegex.test(curOrgId)) {
+                void sb
+                  .from('org_staff')
+                  .update({
+                    full_name: updated.full_name,
+                    role: updated.role,
+                    is_active: updated.is_active,
+                    assigned_counter: updated.assigned_counter ?? 'counter-1',
+                    updated_at: updated.updated_at,
+                  })
+                  .eq('org_id', curOrgId)
+                  .eq('username', updated.username.toLowerCase());
+              }
+            }
+          } catch {
+            // ignore
+          }
+          return ok(updated);
         }
         return fail('User not found');
       },
@@ -1782,15 +1826,31 @@ export function initMartposWebAdapter(): MartposApi {
         try {
           const orgScope = getCurrentOrgScope();
           const curUserRaw = localStorage.getItem('martpos_user');
-          const curOrgId = curUserRaw ? (JSON.parse(curUserRaw) as { orgId?: string }).orgId : orgScope;
+          const curUser = curUserRaw ? (JSON.parse(curUserRaw) as { orgId?: string; storeName?: string }) : {};
+          const curOrgId = curUser.orgId || orgScope;
           const staffRaw = localStorage.getItem('martpos_org_staff_accounts');
           const staffList = staffRaw ? (JSON.parse(staffRaw) as Array<Record<string, unknown>>) : [];
           for (const s of staffList) {
-            if (s.orgId === curOrgId && String(s.username).toLowerCase() === target.username.toLowerCase()) {
+            if (
+              (s.orgId === curOrgId || String(s.orgName || '').toLowerCase() === String(curUser.storeName || '').toLowerCase()) &&
+              String(s.username).toLowerCase() === target.username.toLowerCase()
+            ) {
               s.password = input.newPassword;
             }
           }
           localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
+
+          const sb = getSupabase();
+          if (sb && curOrgId) {
+            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            if (uuidRegex.test(curOrgId)) {
+              void sb
+                .from('org_staff')
+                .update({ passcode: input.newPassword, updated_at: new Date().toISOString() })
+                .eq('org_id', curOrgId)
+                .eq('username', target.username.toLowerCase());
+            }
+          }
         } catch {
           // ignore
         }
