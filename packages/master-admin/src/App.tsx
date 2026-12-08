@@ -114,6 +114,19 @@ interface AuditEntry {
   details: string;
 }
 
+interface ComplaintRow {
+  id: string;
+  org_name: string | null;
+  reporter_name: string;
+  reporter_email: string;
+  reporter_role: string | null;
+  category: string;
+  subject: string;
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  created_at: string;
+}
+
 const ADMIN_USER = import.meta.env.VITE_MASTER_ADMIN_USER || 'mubeen.admin';
 const ADMIN_PASSKEY = import.meta.env.VITE_MASTER_ADMIN_KEY || 'Zenthropic@2026';
 
@@ -184,6 +197,7 @@ export function App(): React.JSX.Element {
   const [allProducts, setAllProducts] = useState<ProductSkuRow[]>([]);
   const [allSales, setAllSales] = useState<SaleRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
+  const [complaints, setComplaints] = useState<ComplaintRow[]>([]);
   const [envStats, setEnvStats] = useState({ uatOrgs: 0, prdOrgs: 0, uatStaff: 0, prdStaff: 0 });
 
   const [loading, setLoading] = useState(false);
@@ -283,6 +297,7 @@ export function App(): React.JSX.Element {
         { data: products },
         { data: sales },
         { data: logs },
+        { data: compRows },
       ] = await Promise.all([
         sb.from('organizations').select('id, name, owner_email, contact_phone, city, status, created_at'),
         sb.from('subscriptions').select('org_id, system_slug, plan, status, trial_ends_at, max_counters'),
@@ -291,6 +306,7 @@ export function App(): React.JSX.Element {
         sb.from('cloud_products').select('id, org_id, name, barcode, selling_price_minor, stock_quantity, is_active').limit(200),
         sb.from('cloud_sales').select('id, org_id, counter_code, invoice_number, grand_total_minor, tender_type, created_at').order('created_at', { ascending: false }).limit(200),
         sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(300),
+        sb.from('complaints').select('*').order('created_at', { ascending: false }).limit(200),
       ]);
 
       const staffList = (staff as StaffRow[]) ?? [];
@@ -351,6 +367,7 @@ export function App(): React.JSX.Element {
         details: String(l.details || ''),
       }));
       setAuditLogs(mappedLogs);
+      setComplaints((compRows as ComplaintRow[]) ?? []);
 
       const uatSb = createClient(ENVS.uat.url, ENVS.uat.anon);
       const prdSb = createClient(ENVS.prd.url, ENVS.prd.anon);
@@ -1300,6 +1317,57 @@ export function App(): React.JSX.Element {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {/* SUB-MODULE: COMPLAINTS & SUPPORT */}
+          {activeSub === 'aud_complaints' && (
+            <div className={`${cardCls} overflow-hidden`}>
+              <div className={`px-4 py-3 border-b ${isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-slate-950'} flex items-center justify-between`}>
+                <span className="text-xs font-black uppercase">User Complaints & Support Tickets ({complaints.length})</span>
+                <button onClick={() => void loadData()} className="text-xs font-bold text-amber-600 hover:underline">Refresh</button>
+              </div>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead><tr className={`border-b ${isLight ? 'border-slate-200 bg-slate-50 text-slate-500' : 'border-slate-800 bg-slate-950 text-slate-400'} uppercase text-[11px] font-bold`}><th className="py-3 px-4">Organization</th><th className="py-3 px-4">Reporter</th><th className="py-3 px-4">Category & Subject</th><th className="py-3 px-4">Status</th><th className="py-3 px-4 text-right">Actions</th></tr></thead>
+                <tbody className={`divide-y ${isLight ? 'divide-slate-200' : 'divide-slate-800'}`}>
+                  {complaints.length === 0 ? (
+                    <tr><td colSpan={5} className="py-10 px-4 text-center text-slate-500">No complaints submitted in {env.toUpperCase()} yet.</td></tr>
+                  ) : (
+                    complaints.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-3 px-4 font-bold">{c.org_name || 'Organization'}<div className="text-[11px] font-normal text-slate-500">{new Date(c.created_at).toLocaleString()}</div></td>
+                        <td className="py-3 px-4">{c.reporter_name}<div className="text-[11px] font-mono text-slate-500">{c.reporter_email}</div></td>
+                        <td className="py-3 px-4"><span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 font-bold text-[10px] mr-1.5">{c.category}</span><span className="font-bold">{c.subject}</span><p className="text-[11px] text-slate-500 mt-1">{c.description}</p></td>
+                        <td className="py-3 px-4"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status === 'RESOLVED' ? 'bg-emerald-500/15 text-emerald-700' : c.status === 'IN_PROGRESS' ? 'bg-amber-500/15 text-amber-700' : 'bg-rose-500/15 text-rose-700'}`}>{c.status}</span></td>
+                        <td className="py-3 px-4 text-right space-x-1.5">
+                          {c.status !== 'IN_PROGRESS' && (
+                            <button
+                              onClick={() => {
+                                const client = createClient(ENVS[env].url, ENVS[env].anon);
+                                void client.from('complaints').update({ status: 'IN_PROGRESS', updated_at: new Date().toISOString() }).eq('id', c.id).then(() => loadData());
+                              }}
+                              className="px-2 py-1 rounded bg-amber-500/15 text-amber-700 font-bold text-[11px]"
+                            >
+                              In Progress
+                            </button>
+                          )}
+                          {c.status !== 'RESOLVED' && (
+                            <button
+                              onClick={() => {
+                                const client = createClient(ENVS[env].url, ENVS[env].anon);
+                                void client.from('complaints').update({ status: 'RESOLVED', updated_at: new Date().toISOString() }).eq('id', c.id).then(() => loadData());
+                              }}
+                              className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-700 font-bold text-[11px]"
+                            >
+                              Resolve
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           )}
 

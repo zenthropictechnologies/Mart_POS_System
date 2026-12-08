@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AppInfo } from '@shared/types/app';
 import { NAV_SECTIONS, ALL_NAV_ITEMS } from '@shared/constants/app';
-import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, Lock } from 'lucide-react';
+import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, Lock, LifeBuoy } from 'lucide-react';
+import { ComplaintModal } from '@/components/support/ComplaintModal';
 import { Tooltip } from '@renderer/components/ui/Tooltip';
 import { useAuthStore } from '@renderer/stores/authStore';
 import { useThemeStore } from '@renderer/stores/themeStore';
@@ -28,6 +29,7 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
   } = useAuthStore();
   const { status: licenseStatus, openActivationModal } = useLicensingStore();
   const { mode, setMode } = useThemeStore();
+  const [complaintOpen, setComplaintOpen] = useState(false);
   const maxCounters = (currentUser as { maxCounters?: number } | null)?.maxCounters ?? 1;
   const assignedCounter =
     (currentUser as { assigned_counter?: string } | null)?.assigned_counter || 'counter-1';
@@ -149,6 +151,19 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
             <span>{currentTime}</span>
           </div>
 
+          {/* Support / Complaint */}
+          <Tooltip content="Submit Complaint / Support Ticket" side="bottom">
+            <button
+              type="button"
+              onClick={() => setComplaintOpen(true)}
+              aria-label="Submit Complaint"
+              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white transition-colors"
+            >
+              <LifeBuoy className="h-4 w-4 text-amber-500" />
+              <span className="hidden lg:inline">Support</span>
+            </button>
+          </Tooltip>
+
           {/* Dark/Light mode fast toggle */}
           <Tooltip
             content={mode === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -255,6 +270,7 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
         }}
         isLoading={isLoading}
       />
+      <ComplaintModal isOpen={complaintOpen} onClose={() => setComplaintOpen(false)} />
     </>
   );
 }

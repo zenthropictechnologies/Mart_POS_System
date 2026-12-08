@@ -19,6 +19,7 @@ export type SubModuleId =
   | 'tel_sales'
   | 'aud_all'
   | 'aud_security'
+  | 'aud_complaints'
   | 'env_compare'
   | 'env_security';
 
@@ -95,6 +96,7 @@ export const MASTER_NAV_GROUPS: AccordionGroup[] = [
     items: [
       { id: 'aud_all', label: 'Global Activity Logs' },
       { id: 'aud_security', label: 'Security & Login Events' },
+      { id: 'aud_complaints', label: 'Complaints & Support' },
     ],
   },
   {
