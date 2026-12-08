@@ -219,8 +219,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const nowIso = new Date().toISOString();
       const googleUser: PublicUser = {
         id: 9001,
-        username: 'mubeen.qazi@gmail.com',
-        full_name: 'Mubeen Qazi (Google)',
+        username: 'zenthropic.noreply@gmail.com',
+        full_name: 'Zenthropic Owner (Google)',
         role: 'admin',
         is_active: true,
         created_at: nowIso,

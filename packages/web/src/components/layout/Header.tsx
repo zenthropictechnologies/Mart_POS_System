@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AppInfo } from '@shared/types/app';
 import { NAV_SECTIONS, ALL_NAV_ITEMS } from '@shared/constants/app';
-import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, Lock, LifeBuoy } from 'lucide-react';
+import { User, PanelLeft, Clock, LogOut, ShieldCheck, ShieldAlert, Moon, Sun, Monitor, Lock, LifeBuoy, Sparkles } from 'lucide-react';
 import { ComplaintModal } from '@/components/support/ComplaintModal';
+import { AiInsightsModal } from '@/components/ai/AiInsightsModal';
 import { Tooltip } from '@renderer/components/ui/Tooltip';
 import { useAuthStore } from '@renderer/stores/authStore';
 import { useThemeStore } from '@renderer/stores/themeStore';
@@ -30,6 +31,7 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
   const { status: licenseStatus, openActivationModal } = useLicensingStore();
   const { mode, setMode } = useThemeStore();
   const [complaintOpen, setComplaintOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const maxCounters = (currentUser as { maxCounters?: number } | null)?.maxCounters ?? 1;
   const assignedCounter =
     (currentUser as { assigned_counter?: string } | null)?.assigned_counter || 'counter-1';
@@ -151,6 +153,19 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
             <span>{currentTime}</span>
           </div>
 
+          {/* MartPOS AI Insights */}
+          <Tooltip content="MartPOS AI & ML Insights" side="bottom">
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              aria-label="MartPOS AI Insights"
+              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-amber-600 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">AI</span>
+            </button>
+          </Tooltip>
+
           {/* Support / Complaint */}
           <Tooltip content="Submit Complaint / Support Ticket" side="bottom">
             <button
@@ -271,6 +286,7 @@ export function Header({ appInfo, onToggleSidebar }: HeaderProps): React.JSX.Ele
         isLoading={isLoading}
       />
       <ComplaintModal isOpen={complaintOpen} onClose={() => setComplaintOpen(false)} />
+      <AiInsightsModal isOpen={aiOpen} onClose={() => setAiOpen(false)} />
     </>
   );
 }

@@ -244,6 +244,86 @@
       font-size: 0.82rem;
       color: var(--muted);
     }
+
+    /* Zenthropic AI Chat Widget */
+    .ai-fab {
+      position: fixed;
+      right: 1.5rem;
+      bottom: 1.5rem;
+      z-index: 90;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.25rem;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #020617;
+      font-weight: 800;
+      font-size: 0.84rem;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 12px 30px rgba(245, 158, 11, 0.35);
+    }
+    .ai-drawer {
+      position: fixed;
+      right: 1.5rem;
+      bottom: 5.25rem;
+      width: min(380px, calc(100vw - 2rem));
+      max-height: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.25);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 95;
+    }
+    .ai-drawer.open { display: flex; }
+    .ai-head {
+      padding: 0.9rem 1.1rem;
+      background: #0f172a;
+      color: #ffffff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.86rem;
+      font-weight: 800;
+    }
+    .ai-msgs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      font-size: 0.82rem;
+    }
+    .ai-msg {
+      padding: 0.65rem 0.85rem;
+      border-radius: 12px;
+      max-width: 88%;
+      line-height: 1.45;
+    }
+    .ai-msg.bot {
+      align-self: flex-start;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .ai-msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #020617;
+      font-weight: 600;
+    }
+    .ai-form {
+      display: flex;
+      gap: 0.45rem;
+      padding: 0.75rem;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
   </style>
 </head>
 <body>
@@ -261,10 +341,12 @@
         <a href="#/product/warehouseos" onclick="openProduct('warehouseos')">WarehouseOS</a>
         <a href="#/product/ledgerx" onclick="openProduct('ledgerx')">LedgerX</a>
         <a href="#/product/dineos" onclick="openProduct('dineos')">DineOS</a>
+        <a href="#team" onclick="showHome()">Team</a>
         <a href="#contact" onclick="showHome()">Contact</a>
       </nav>
 
       <div class="nav-actions">
+        <button class="btn btn-outline" onclick="openAiChat()">Chat Now</button>
         <button class="btn btn-outline" onclick="toggleTheme()">Theme</button>
         <a href="https://zenthropic-martpos-web.vercel.app/" target="_blank" class="btn btn-primary">Open MartPOS →</a>
       </div>
@@ -290,6 +372,31 @@
       <div class="products-grid" id="products-grid"></div>
     </section>
 
+    <section id="team" class="container" style="padding-top:1rem;">
+      <div class="section-head">
+        <span>Leadership</span>
+        <h2>Meet Our Founder & Team</h2>
+      </div>
+      <div class="products-grid">
+        <div class="card">
+          <div>
+            <span class="badge badge-live">Founder & Owner</span>
+            <h3>Mubeen Qazi</h3>
+            <p>Founder & Lead Software Architect at <strong>Zenthropic Technologies</strong> (Hyderabad, Sindh, Pakistan). Architect of the MartPOS Enterprise Desktop & Cloud SaaS suite, multi-tenant ERP systems, and AI-powered business automation.</p>
+            <ul>
+              <li>Full-Stack Electron, React, TypeScript & Cloud Systems</li>
+              <li>Multi-Tenant Supabase, SQLite & Enterprise Licensing</li>
+            </ul>
+          </div>
+          <div class="card-foot" style="flex-wrap:wrap;gap:0.5rem;">
+            <a href="https://mubeen-qazi.netlify.app/" target="_blank" class="btn btn-primary">Portfolio →</a>
+            <a href="https://www.linkedin.com/in/mubeen-qazi/" target="_blank" class="btn btn-outline">LinkedIn</a>
+            <a href="https://github.com/zenthropictechnologies" target="_blank" class="btn btn-outline">GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="contact" class="container">
       <div class="contact-grid">
         <div>
@@ -298,8 +405,8 @@
           <p style="color:var(--muted);font-size:0.92rem;">Need a live product demo, custom counter setup, or enterprise onboarding? Reach out to our team.</p>
 
           <div class="info-item">
-            <div class="info-label">Email</div>
-            <div class="info-val">info@zenthropictechnologies.com</div>
+            <div class="info-label">Official Email</div>
+            <div class="info-val">zenthropic.noreply@gmail.com</div>
           </div>
           <div class="info-item">
             <div class="info-label">Office Location</div>
@@ -440,9 +547,12 @@
               <p>${p.desc}</p>
               <ul>${p.features.map(f => `<li>${f}</li>`).join('')}</ul>
             </div>
-            <div class="card-foot">
+            <div class="card-foot" style="gap:0.5rem;flex-wrap:wrap;">
               <div class="price">${p.price} <span>${p.period}</span></div>
-              ${actionBtn}
+              <div style="display:flex;gap:0.4rem;">
+                <button class="btn btn-outline" onclick="openAiChat('${p.name}')">Chat Now</button>
+                ${actionBtn}
+              </div>
             </div>
           </div>
         `;
@@ -464,6 +574,7 @@
           <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="openComingSoonModal('${p.name} — 7-Day Free Trial')">Start 7-Day Free Trial →</button>
             <button class="btn btn-outline" onclick="openComingSoonModal('${p.name} — Desktop App (.exe)')">Download Desktop App (.exe)</button>
+            <button class="btn btn-outline" onclick="openAiChat('${p.name}')">Chat Now with Zenthropic AI</button>
           </div>
         </div>
       `;
@@ -497,6 +608,71 @@
     if (location.hash.startsWith('#/product/')) {
       openProduct(location.hash.replace('#/product/', ''));
     }
+
+    function openAiChat(productContext) {
+      const drawer = document.getElementById('ai-drawer');
+      drawer.classList.add('open');
+      if (productContext) {
+        appendAiMsg('bot', `Aap ne <strong>${productContext}</strong> select kiya hai! Poochhein is product ki pricing, features, ya demo ke baray me.`);
+      }
+    }
+    function closeAiChat() {
+      document.getElementById('ai-drawer').classList.remove('open');
+    }
+    function appendAiMsg(who, html) {
+      const box = document.getElementById('ai-msgs');
+      const div = document.createElement('div');
+      div.className = 'ai-msg ' + who;
+      div.innerHTML = html;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+    function replyZenthropicAi(q) {
+      const t = q.toLowerCase();
+      if (t.includes('owner') || t.includes('founder') || t.includes('mubeen')) {
+        return 'Zenthropic Technologies ke Founder & Owner <strong>Mubeen Qazi</strong> hain (Hyderabad, Sindh, Pakistan). Portfolio: <a href="https://mubeen-qazi.netlify.app/" target="_blank">mubeen-qazi.netlify.app</a>.';
+      }
+      if (t.includes('price') || t.includes('package') || t.includes('plan') || t.includes('kitne') || t.includes('rate')) {
+        return '<strong>MartPOS Pricing:</strong><br>• 7-Day Free Trial: PKR 0<br>• Offline Desktop (1 Counter SQLite): PKR 5,000/mo<br>• Single Counter Cloud: PKR 10,000/mo<br>• Growth (3 Counters): PKR 20,000/mo<br>• SuperMart (6 Counters): PKR 35,000/mo<br>• Custom (8+ Counters): PKR 45,000+/mo.';
+      }
+      if (t.includes('martpos') || t.includes('pos') || t.includes('trial')) {
+        return '<strong>MartPOS</strong> humara flagship Retail & Mart POS system hai (Windows Desktop .exe + Cloud Web). 7-Day Free Trial ke sath abhi launch kar sakte hain: <a href="https://zenthropic-martpos-web.vercel.app/" target="_blank">Open MartPOS</a>.';
+      }
+      if (t.includes('offline') || t.includes('sqlite')) {
+        return 'Ji haan! <strong>Offline Desktop (1 Counter)</strong> package me local SQLite use hota hai jo bina internet ke chalta hai. Baad me website se Online Cloud package par upgrade aur DB restore bhi kar sakte hain.';
+      }
+      if (t.includes('school') || t.includes('hr') || t.includes('warehouse') || t.includes('ledger') || t.includes('dine')) {
+        return 'Zenthropic Suite me 6 products hain: <strong>MartPOS (LIVE)</strong>, aur <strong>SchoolIQ, HREdge, WarehouseOS, LedgerX, DineOS</strong> (UAT / Coming Soon). Har product me multi-tenant security aur role access shamil hoga.';
+      }
+      if (t.includes('contact') || t.includes('support') || t.includes('complain') || t.includes('email')) {
+        return 'Support ke liye aap app ke andar <strong>Support</strong> button se complaint darj kar sakte hain ya <strong>zenthropic.noreply@gmail.com</strong> par email karein (24–48 hrs response).';
+      }
+      return 'Main <strong>Zenthropic AI Assistant</strong> hoon! Aap mujh se <em>MartPOS pricing, 7-day free trial, offline mode, SchoolIQ/HREdge/DineOS, ya Founder Mubeen Qazi</em> ke baray me koi bhi sawal pooch sakte hain.';
+    }
+    function handleAiSubmit(e) {
+      e.preventDefault();
+      const inp = document.getElementById('ai-input');
+      const q = inp.value.trim();
+      if (!q) return;
+      appendAiMsg('user', q.replace(/</g, '&lt;'));
+      inp.value = '';
+      setTimeout(() => appendAiMsg('bot', replyZenthropicAi(q)), 200);
+    }
   </script>
+
+  <button class="ai-fab" onclick="openAiChat()">💬 Chat with Zenthropic AI</button>
+  <div id="ai-drawer" class="ai-drawer">
+    <div class="ai-head">
+      <span>Zenthropic AI Assistant</span>
+      <button onclick="closeAiChat()" style="background:none;border:none;color:#fff;cursor:pointer;font-weight:900;">✕</button>
+    </div>
+    <div id="ai-msgs" class="ai-msgs">
+      <div class="ai-msg bot">Assalam-o-Alaikum! Main <strong>Zenthropic AI</strong> hoon. MartPOS ya kisi bhi Zenthropic product ke baray me poochhein!</div>
+    </div>
+    <form class="ai-form" onsubmit="handleAiSubmit(event)">
+      <input id="ai-input" type="text" class="form-input" placeholder="Ask about pricing, features, trial..." style="padding:0.5rem 0.75rem;font-size:0.8rem;" required />
+      <button type="submit" class="btn btn-primary" style="padding:0.5rem 0.9rem;font-size:0.78rem;">Send</button>
+    </form>
+  </div>
 </body>
 </html>

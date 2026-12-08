@@ -195,7 +195,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // 1. Real Email OTP via Supabase Auth (Free, works directly from Web & Desktop)
     const sb = getSupabase();
     if (channel === 'email' && sb && isSupabaseConfigured) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
+        return { success: false, error: 'Please enter a valid, active email address.' };
+      }
       try {
+        // Enforce one organization per email address
+        const { data: existingOrg } = await sb
+          .from('organizations')
+          .select('id')
+          .ilike('owner_email', cleanTarget)
+          .limit(1)
+          .maybeSingle();
+        if (existingOrg) {
+          return {
+            success: false,
+            error: 'This email is already registered with an organization. Each email can only register once.',
+          };
+        }
+
         const redirectUrl = typeof window !== 'undefined' ? window.location.origin : undefined;
         const { error } = await sb.auth.signInWithOtp({
           email: cleanTarget,
