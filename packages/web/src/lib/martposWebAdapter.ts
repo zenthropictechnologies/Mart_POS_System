@@ -2061,42 +2061,178 @@ export function initMartposWebAdapter(): MartposApi {
     },
 
     // ─── Backup & Disaster Recovery ─────────────────────────────────────────
-    backup: {
-      create: async () =>
-        ok<BackupMetadata>({
-          id: '1',
-          app_name: 'MARTPOS',
-          app_version: '2.0.0-web',
-          database_version: '1',
-          created_at: new Date().toISOString(),
-          store_name: 'Organization Backup',
-          filename: `backup_${new Date().toISOString().slice(0, 10)}.json`,
-          file_path: '',
-          size_bytes: 4096,
-          tables_count: 14,
-          records_count: 0,
-        }),
-      list: async () => ok<BackupMetadata[]>([]),
-      getStats: async () =>
-        ok<DatabaseStats>({
-          size_bytes: 4096,
-          tables_count: 14,
-          total_records: 240,
-          database_path: 'supabase://cloud/mart_pos',
-          backups_directory: '/backups',
-        }),
-      validate: async () =>
-        ok<BackupValidationResult>({
-          is_valid: true,
-          tables_found: ['products', 'sales', 'customers', 'suppliers', 'expenses'],
-          missing_required_tables: [],
-          integrity_check_passed: true,
-          foreign_keys_valid: true,
-        }),
-      restore: async () => ok<RestoreResult>({ success: true, restored_at: new Date().toISOString() }),
-      selectFile: async () => ok(null),
-      downloadDb: async () => ok(null),
-    },
+    backup: (() => {
+      const BACKUP_TABLES = [
+        'products',
+        'categories',
+        'brands',
+        'units',
+        'customers',
+        'suppliers',
+        'sales',
+        'purchases',
+        'returns',
+        'expenses',
+        'expense_categories',
+        'cash_sessions',
+        'users',
+        'settings',
+      ] as const;
+
+      const buildSnapshotPayload = (): {
+        payload: Record<string, unknown>;
+        recordsCount: number;
+        json: string;
+      } => {
+        const tables: Record<string, unknown> = {};
+        let recordsCount = 0;
+        for (const t of BACKUP_TABLES) {
+          const val = getStored<unknown>(t, t === 'settings' ? {} : []);
+          tables[t] = val;
+          if (Array.isArray(val)) recordsCount += val.length;
+          else if (val && typeof val === 'object') recordsCount += Object.keys(val).length;
+        }
+        const payload = {
+          app: 'MARTPOS',
+          version: '2.0.0-web',
+          orgScope: getCurrentOrgScope(),
+          exportedAt: new Date().toISOString(),
+          tables,
+        };
+        const json = JSON.stringify(payload, null, 2);
+        return { payload, recordsCount, json };
+      };
+
+      let pendingRestoreJson: string | null = null;
+
+      return {
+        create: async (notes?: string) => {
+          const { recordsCount, json } = buildSnapshotPayload();
+          const now = new Date().toISOString();
+          const id = String(Date.now());
+          const filename = `martpos_backup_${now.slice(0, 10)}_${id.slice(-4)}.json`;
+          const meta: BackupMetadata = {
+            id,
+            app_name: 'MARTPOS',
+            app_version: '2.0.0-web',
+            database_version: '1',
+            created_at: now,
+            store_name: notes?.trim() || 'Cloud Snapshot',
+            filename,
+            file_path: filename,
+            size_bytes: new TextEncoder().encode(json).byteLength,
+            tables_count: BACKUP_TABLES.length,
+            records_count: recordsCount,
+          };
+          const list = getStored<Array<BackupMetadata & { snapshotJson?: string }>>('backups', []);
+          list.unshift({ ...meta, snapshotJson: json });
+          setStored('backups', list.slice(0, 15));
+          return ok<BackupMetadata>(meta);
+        },
+        list: async () => {
+          const list = getStored<Array<BackupMetadata & { snapshotJson?: string }>>('backups', []);
+          return ok<BackupMetadata[]>(list.map(({ snapshotJson: _omit, ...meta }) => meta));
+        },
+        getStats: async () => {
+          const { recordsCount, json } = buildSnapshotPayload();
+          const list = getStored<BackupMetadata[]>('backups', []);
+          return ok<DatabaseStats>({
+            size_bytes: new TextEncoder().encode(json).byteLength,
+            tables_count: BACKUP_TABLES.length,
+            total_records: recordsCount,
+            database_path: `cloud://org/${getCurrentOrgScope()}`,
+            backups_directory: 'Browser Cloud Storage',
+            last_backup: list[0],
+          });
+        },
+        validate: async (filePath?: string) => {
+          let raw = pendingRestoreJson;
+          if (!raw && filePath) {
+            const list = getStored<Array<BackupMetadata & { snapshotJson?: string }>>('backups', []);
+            const found = list.find((b) => b.file_path === filePath || b.filename === filePath || b.id === filePath);
+            if (found?.snapshotJson) raw = found.snapshotJson;
+          }
+          if (!raw) {
+            return ok<BackupValidationResult>({
+              is_valid: false,
+              tables_found: [],
+              missing_required_tables: ['products'],
+              integrity_check_passed: false,
+              foreign_keys_valid: false,
+              error: 'No backup file selected or unreadable JSON.',
+            });
+          }
+          try {
+            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> };
+            const tablesFound = parsed.tables ? Object.keys(parsed.tables) : [];
+            const valid = tablesFound.length > 0;
+            return ok<BackupValidationResult>({
+              is_valid: valid,
+              tables_found: tablesFound,
+              missing_required_tables: [],
+              integrity_check_passed: valid,
+              foreign_keys_valid: valid,
+            });
+          } catch {
+            return ok<BackupValidationResult>({
+              is_valid: false,
+              tables_found: [],
+              missing_required_tables: [],
+              integrity_check_passed: false,
+              foreign_keys_valid: false,
+              error: 'Invalid JSON backup format.',
+            });
+          }
+        },
+        restore: async (filePath?: string) => {
+          let raw = pendingRestoreJson;
+          if (!raw && filePath) {
+            const list = getStored<Array<BackupMetadata & { snapshotJson?: string }>>('backups', []);
+            const found = list.find((b) => b.file_path === filePath || b.filename === filePath || b.id === filePath);
+            if (found?.snapshotJson) raw = found.snapshotJson;
+          }
+          if (!raw) return fail('No backup payload found to restore.');
+          try {
+            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> };
+            if (!parsed.tables) return fail('Backup file is missing tables data.');
+            for (const [key, val] of Object.entries(parsed.tables)) {
+              setStored(key, val);
+            }
+            pendingRestoreJson = null;
+            return ok<RestoreResult>({ success: true, restored_at: new Date().toISOString() });
+          } catch {
+            return fail('Failed to parse backup file.');
+          }
+        },
+        selectFile: async () => {
+          if (typeof document === 'undefined') return ok(null);
+          return new Promise((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.json,.db';
+            input.onchange = () => {
+              const file = input.files?.[0];
+              if (!file) {
+                resolve(ok(null));
+                return;
+              }
+              const reader = new FileReader();
+              reader.onload = () => {
+                pendingRestoreJson = typeof reader.result === 'string' ? reader.result : null;
+                resolve(ok(file.name));
+              };
+              reader.onerror = () => resolve(ok(null));
+              reader.readAsText(file);
+            };
+            input.click();
+          });
+        },
+        downloadDb: async () => {
+          const { json } = buildSnapshotPayload();
+          return ok(json);
+        },
+      };
+    })(),
 
     // ─── Hardware & Thermal Printing ────────────────────────────────────────
     hardware: {

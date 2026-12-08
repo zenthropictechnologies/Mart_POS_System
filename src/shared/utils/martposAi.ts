@@ -80,39 +80,64 @@ export function analyzeStoreInventoryML(products: AiProductInput[]): AiInventory
   };
 }
 
+function isRomanUrduQuery(text: string): boolean {
+  return /\b(kya|kaise|kitne|kitna|hain|hai|kaun|dikhao|baray|chahiye|batao|karna|kro|do|zyada|kam|khatam)\b/i.test(
+    text,
+  );
+}
+
 export function answerMartPosAiQuestion(
   question: string,
   report: AiInventoryReport,
   storeName: string,
 ): string {
   const q = question.toLowerCase();
+  const ur = isRomanUrduQuery(q);
 
   if (q.includes('low') || q.includes('reorder') || q.includes('khatam') || q.includes('kam')) {
     if (report.reorderSuggestions.length === 0) {
-      return `${storeName} me is waqt koi bhi product low-stock nahi hai. Sab SKUs healthy stock par hain!`;
+      return ur
+        ? `${storeName} me is waqt koi bhi product low-stock nahi hai. Sab SKUs healthy stock par hain!`
+        : `Great news! ${storeName} currently has zero low-stock items. All ${report.totalActiveSkus} active SKUs are above their reorder thresholds.`;
     }
     const top = report.reorderSuggestions
-      .slice(0, 4)
-      .map((r) => `• ${r.name}: ${r.currentStock} left (Suggested order: +${r.suggestedOrderQty})`)
+      .slice(0, 5)
+      .map(
+        (r) =>
+          `• ${r.name}: ${r.currentStock} in stock (Threshold: ${r.reorderLevel}, Suggested Reorder: +${r.suggestedOrderQty} units, Est. Margin: ${r.estimatedMarginPct}%)`,
+      )
       .join('\n');
-    return `AI Reorder Forecast (${report.lowStockCount} items need restocking):\n${top}`;
+    return ur
+      ? `AI Reorder Forecast (${report.lowStockCount} items ko restock ki zaroorat hai):\n${top}`
+      : `Smart Reorder Forecast — ${report.lowStockCount} SKU(s) need restocking soon:\n${top}`;
   }
 
   if (q.includes('slow') || q.includes('dead') || q.includes('capital') || q.includes('zyada')) {
     if (report.slowMovers.length === 0) {
-      return 'Koi high-capital slow-moving stock detect nahi hua.';
+      return ur
+        ? 'Koi high-capital slow-moving stock detect nahi hua.'
+        : 'No high-capital overstocked or slow-moving items were detected in your current inventory.';
     }
     const top = report.slowMovers
-      .slice(0, 4)
-      .map((s) => `• ${s.name}: ${s.stockQuantity} units (PKR ${s.tiedCapitalPkr.toLocaleString()} tied up)`)
+      .slice(0, 5)
+      .map(
+        (s) =>
+          `• ${s.name}: ${s.stockQuantity} units on hand (PKR ${s.tiedCapitalPkr.toLocaleString()} capital tied up)`,
+      )
       .join('\n');
-    return `Overstocked / Slow-Moving Items:\n${top}`;
+    return ur
+      ? `Overstocked / Slow-Moving Items:\n${top}`
+      : `Overstocked / Slow-Moving Inventory Alert (Consider bundle promos or discounts):\n${top}`;
   }
 
   if (q.includes('value') || q.includes('profit') || q.includes('worth') || q.includes('summary') || q.includes('stock')) {
     const potentialProfit = report.totalRetailValuePkr - report.totalInventoryCostPkr;
-    return `${storeName} AI Inventory Summary:\n• Active SKUs: ${report.totalActiveSkus}\n• Cost Value: PKR ${report.totalInventoryCostPkr.toLocaleString()}\n• Retail Value: PKR ${report.totalRetailValuePkr.toLocaleString()}\n• Estimated Gross Margin Pool: PKR ${potentialProfit.toLocaleString()}\n• Low-Stock Alerts: ${report.lowStockCount}`;
+    return ur
+      ? `${storeName} AI Inventory Summary:\n• Active SKUs: ${report.totalActiveSkus}\n• Cost Value: PKR ${report.totalInventoryCostPkr.toLocaleString()}\n• Retail Value: PKR ${report.totalRetailValuePkr.toLocaleString()}\n• Estimated Gross Margin Pool: PKR ${potentialProfit.toLocaleString()}\n• Low-Stock Alerts: ${report.lowStockCount}`
+      : `${storeName} — Live AI Inventory & Margin Summary:\n• Active SKUs: ${report.totalActiveSkus}\n• Total Cost Valuation: PKR ${report.totalInventoryCostPkr.toLocaleString()}\n• Total Retail Valuation: PKR ${report.totalRetailValuePkr.toLocaleString()}\n• Projected Gross Profit Pool: PKR ${potentialProfit.toLocaleString()}\n• Low-Stock Reorder Alerts: ${report.lowStockCount}`;
   }
 
-  return `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Low stock items kaun se hain?"\n• "Reorder suggestions do"\n• "Slow moving stock dikhao"\n• "Inventory value aur profit summary do"`;
+  return ur
+    ? `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Low stock items kaun se hain?"\n• "Reorder suggestions do"\n• "Slow moving stock dikhao"\n• "Inventory value aur profit summary do"`
+    : `I am MartPOS AI for ${storeName}. You can ask me in English or Roman Urdu about:\n• Which items are low in stock or need reordering?\n• Which slow-moving items are tying up capital?\n• What is my total inventory value and projected profit margin?`;
 }

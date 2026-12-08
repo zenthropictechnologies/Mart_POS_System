@@ -613,7 +613,7 @@
       const drawer = document.getElementById('ai-drawer');
       drawer.classList.add('open');
       if (productContext) {
-        appendAiMsg('bot', `Aap ne <strong>${productContext}</strong> select kiya hai! Poochhein is product ki pricing, features, ya demo ke baray me.`);
+        appendAiMsg('bot', `You selected <strong>${productContext}</strong>. Ask me anything about its features, pricing, deployment (Desktop/Web), or how to start a free trial!`);
       }
     }
     function closeAiChat() {
@@ -627,27 +627,49 @@
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
     }
+    function isRomanUrdu(text) {
+      return /\b(kya|kaise|kitne|kitna|hain|hai|kaun|dikhao|baray|chahiye|batao|karna|kro|sakta|sakte|mujhe|aap|hum)\b/i.test(text);
+    }
     function replyZenthropicAi(q) {
       const t = q.toLowerCase();
+      const ur = isRomanUrdu(t);
       if (t.includes('owner') || t.includes('founder') || t.includes('mubeen')) {
-        return 'Zenthropic Technologies ke Founder & Owner <strong>Mubeen Qazi</strong> hain (Hyderabad, Sindh, Pakistan). Portfolio: <a href="https://mubeen-qazi.netlify.app/" target="_blank">mubeen-qazi.netlify.app</a>.';
+        return ur
+          ? 'Zenthropic Technologies ke Founder & Owner <strong>Mubeen Qazi</strong> hain (Hyderabad, Sindh, Pakistan). Unhon ne MartPOS Desktop & Cloud SaaS aur Zenthropic Enterprise Suite design kiya hai. Portfolio: <a href="https://mubeen-qazi.netlify.app/" target="_blank">mubeen-qazi.netlify.app</a>.'
+          : '<strong>Mubeen Qazi</strong> is the Founder & Owner of <strong>Zenthropic Technologies</strong> (Hyderabad, Sindh, Pakistan). He is the Lead Software Architect behind MartPOS Enterprise (Windows Desktop + Cloud Web) and the upcoming Zenthropic ERP Suite.<br>Portfolio: <a href="https://mubeen-qazi.netlify.app/" target="_blank">mubeen-qazi.netlify.app</a>';
       }
-      if (t.includes('price') || t.includes('package') || t.includes('plan') || t.includes('kitne') || t.includes('rate')) {
-        return '<strong>MartPOS Pricing:</strong><br>• 7-Day Free Trial: PKR 0<br>• Offline Desktop (1 Counter SQLite): PKR 5,000/mo<br>• Single Counter Cloud: PKR 10,000/mo<br>• Growth (3 Counters): PKR 20,000/mo<br>• SuperMart (6 Counters): PKR 35,000/mo<br>• Custom (8+ Counters): PKR 45,000+/mo.';
+      if (t.includes('price') || t.includes('package') || t.includes('plan') || t.includes('cost') || t.includes('kitne') || t.includes('rate')) {
+        return ur
+          ? '<strong>MartPOS Packages (Monthly / Yearly):</strong><br>• <strong>7-Day Free Trial:</strong> PKR 0 (1 Counter, full features)<br>• <strong>Offline Desktop Only:</strong> PKR 5,000/mo (1 Counter, Local SQLite, no internet needed)<br>• <strong>Single Counter Cloud:</strong> PKR 10,000/mo (1 active Web/Desktop session)<br>• <strong>Growth (3 Counters):</strong> PKR 20,000/mo<br>• <strong>SuperMart (6 Counters):</strong> PKR 35,000/mo<br>• <strong>Enterprise Custom (8+ Counters):</strong> PKR 45,000+/mo.'
+          : '<strong>MartPOS Enterprise Pricing:</strong><br>• <strong>7-Day Free Trial:</strong> PKR 0 (1 Counter, full access, no card required)<br>• <strong>Offline Desktop (1 Counter SQLite):</strong> PKR 5,000/mo or PKR 50,000/yr — 100% offline Windows app<br>• <strong>Single Counter Cloud:</strong> PKR 10,000/mo or PKR 100,000/yr — 1 concurrent Web/Desktop session<br>• <strong>Growth (3 Counters):</strong> PKR 20,000/mo — up to 3 concurrent counters<br>• <strong>SuperMart (6 Counters):</strong> PKR 35,000/mo — up to 6 concurrent counters<br>• <strong>Enterprise Custom (8+ Counters):</strong> PKR 45,000+/mo — unlimited scalability.';
       }
-      if (t.includes('martpos') || t.includes('pos') || t.includes('trial')) {
-        return '<strong>MartPOS</strong> humara flagship Retail & Mart POS system hai (Windows Desktop .exe + Cloud Web). 7-Day Free Trial ke sath abhi launch kar sakte hain: <a href="https://zenthropic-martpos-web.vercel.app/" target="_blank">Open MartPOS</a>.';
+      if (t.includes('martpos') || t.includes('feature') || t.includes('trial') || t.includes('pos')) {
+        return ur
+          ? '<strong>MartPOS</strong> humara flagship Retail & Mart POS system hai (Windows .exe + Cloud Web). Is me POS billing, barcode printing, inventory, customer khata, expenses, cash shifts, 4 user roles (Admin, Manager, Cashier, Finance), aur AI inventory insights shamil hain. <a href="https://zenthropic-martpos-web.vercel.app/" target="_blank">Launch 7-Day Free Trial →</a>'
+          : '<strong>MartPOS Enterprise</strong> is our flagship Retail & Supermarket POS available as both a Windows Desktop app (.exe) and Cloud Web SaaS. Key capabilities include:<br>• Fast Barcode POS Billing & Thermal Receipt Printing<br>• Real-time Inventory, Purchases, Suppliers & Customer Khata<br>• 4 RBAC Roles (Admin, Manager, Cashier, Finance) with screen-level permissions & cashier counter binding<br>• Built-in MartPOS AI Inventory Insights<br><a href="https://zenthropic-martpos-web.vercel.app/" target="_blank">Start 7-Day Free Trial →</a>';
       }
-      if (t.includes('offline') || t.includes('sqlite')) {
-        return 'Ji haan! <strong>Offline Desktop (1 Counter)</strong> package me local SQLite use hota hai jo bina internet ke chalta hai. Baad me website se Online Cloud package par upgrade aur DB restore bhi kar sakte hain.';
+      if (t.includes('offline') || t.includes('sqlite') || t.includes('upgrade') || t.includes('internet')) {
+        return ur
+          ? 'Ji haan! <strong>Offline Desktop (1 Counter)</strong> package local SQLite par chalta hai bina internet ke. Jab aap Online Cloud package par upgrade karein to website se license renew kar ke apna local DB backup (.json) Supabase Cloud me restore kar sakte hain.'
+          : 'Yes! Our <strong>Offline Desktop (1 Counter)</strong> plan runs 100% offline on local SQLite with WAL mode — ideal for single-counter marts without internet. Whenever you wish to scale, you can upgrade to a Cloud plan via our Renewal Portal and restore your local database backup directly into Supabase Cloud.';
       }
-      if (t.includes('school') || t.includes('hr') || t.includes('warehouse') || t.includes('ledger') || t.includes('dine')) {
-        return 'Zenthropic Suite me 6 products hain: <strong>MartPOS (LIVE)</strong>, aur <strong>SchoolIQ, HREdge, WarehouseOS, LedgerX, DineOS</strong> (UAT / Coming Soon). Har product me multi-tenant security aur role access shamil hoga.';
+      if (t.includes('school') || t.includes('hr') || t.includes('warehouse') || t.includes('ledger') || t.includes('dine') || t.includes('product')) {
+        return ur
+          ? 'Zenthropic Suite me 6 enterprise products hain: <strong>MartPOS (LIVE)</strong>, <strong>SchoolIQ</strong> (Education ERP), <strong>HREdge</strong> (HR & Payroll), <strong>WarehouseOS</strong> (Logistics WMS), <strong>LedgerX</strong> (Accounting), aur <strong>DineOS</strong> (Restaurant POS).'
+          : 'The <strong>Zenthropic Enterprise Suite</strong> includes 6 products built on a unified multi-tenant architecture:<br>1. <strong>MartPOS (LIVE):</strong> Retail & Mart POS + Cloud Inventory<br>2. <strong>SchoolIQ:</strong> School & College ERP<br>3. <strong>HREdge:</strong> HR, Attendance & Payroll<br>4. <strong>WarehouseOS:</strong> Logistics & Batch WMS<br>5. <strong>LedgerX:</strong> Double-Entry Accounting & Tax<br>6. <strong>DineOS:</strong> Restaurant POS & KDS';
       }
       if (t.includes('contact') || t.includes('support') || t.includes('complain') || t.includes('email')) {
-        return 'Support ke liye aap app ke andar <strong>Support</strong> button se complaint darj kar sakte hain ya <strong>zenthropic.noreply@gmail.com</strong> par email karein (24–48 hrs response).';
+        return ur
+          ? 'Support ya complaint ke liye app ke andar <strong>Support</strong> button use karein ya <strong>zenthropic.noreply@gmail.com</strong> par email bhejein — hamari team 24 se 48 ghante me contact karegi.'
+          : 'You can submit a support ticket directly inside MartPOS using the <strong>Support</strong> button in the top bar, or email us at <strong>zenthropic.noreply@gmail.com</strong>. Our team in Hyderabad, Sindh responds within 24–48 hours.';
       }
-      return 'Main <strong>Zenthropic AI Assistant</strong> hoon! Aap mujh se <em>MartPOS pricing, 7-day free trial, offline mode, SchoolIQ/HREdge/DineOS, ya Founder Mubeen Qazi</em> ke baray me koi bhi sawal pooch sakte hain.';
+      return ur
+        ? 'Main <strong>Zenthropic AI Assistant</strong> hoon! Aap mujh se MartPOS pricing, 7-day free trial, offline vs cloud mode, Zenthropic ke baqi products, ya Founder Mubeen Qazi ke baray me pooch sakte hain.'
+        : 'I am the <strong>Zenthropic AI Assistant</strong>. I can help you with MartPOS pricing, our 7-day free trial, offline SQLite vs cloud plans, upcoming Zenthropic Suite products, licensing, or founder details. Click a quick option above or type your question below!';
+    }
+    function askQuickAi(text) {
+      appendAiMsg('user', text);
+      setTimeout(() => appendAiMsg('bot', replyZenthropicAi(text)), 180);
     }
     function handleAiSubmit(e) {
       e.preventDefault();
@@ -667,7 +689,14 @@
       <button onclick="closeAiChat()" style="background:none;border:none;color:#fff;cursor:pointer;font-weight:900;">✕</button>
     </div>
     <div id="ai-msgs" class="ai-msgs">
-      <div class="ai-msg bot">Assalam-o-Alaikum! Main <strong>Zenthropic AI</strong> hoon. MartPOS ya kisi bhi Zenthropic product ke baray me poochhein!</div>
+      <div class="ai-msg bot">Hello! Welcome to <strong>Zenthropic Technologies</strong>. Ask me anything about MartPOS, pricing, offline/cloud plans, or our upcoming ERP products — or pick a topic below:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-top:0.2rem;">
+        <button type="button" onclick="askQuickAi('What are MartPOS pricing plans?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">MartPOS Pricing</button>
+        <button type="button" onclick="askQuickAi('How does the 7-day free trial work?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">7-Day Free Trial</button>
+        <button type="button" onclick="askQuickAi('How does Offline Desktop mode work?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Offline Mode</button>
+        <button type="button" onclick="askQuickAi('What products are in Zenthropic Suite?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">All 6 Products</button>
+        <button type="button" onclick="askQuickAi('Who is the founder of Zenthropic?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Founder & Team</button>
+      </div>
     </div>
     <form class="ai-form" onsubmit="handleAiSubmit(event)">
       <input id="ai-input" type="text" class="form-input" placeholder="Ask about pricing, features, trial..." style="padding:0.5rem 0.75rem;font-size:0.8rem;" required />

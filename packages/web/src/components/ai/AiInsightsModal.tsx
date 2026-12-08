@@ -19,7 +19,7 @@ export function AiInsightsModal({ isOpen, onClose }: AiInsightsModalProps): Reac
   const [messages, setMessages] = useState<Array<{ who: 'bot' | 'user'; text: string }>>([
     {
       who: 'bot',
-      text: 'Assalam-o-Alaikum! Main MartPOS AI hoon. Low-stock forecast, slow-moving items, ya inventory summary ke baray me poochhein.',
+      text: 'Hello! I am MartPOS AI. Select a quick question below or ask me about low-stock reorder forecasts, slow-moving inventory, or store valuation.',
     },
   ]);
 
@@ -132,11 +132,35 @@ export function AiInsightsModal({ isOpen, onClose }: AiInsightsModalProps): Reac
           ))}
         </div>
 
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {[
+            'Which items are low in stock?',
+            'Show slow-moving stock',
+            'Give me an inventory & profit summary',
+          ].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => {
+                if (!report) return;
+                setMessages((prev) => [
+                  ...prev,
+                  { who: 'user', text: preset },
+                  { who: 'bot', text: answerMartPosAiQuestion(preset, report, storeName) },
+                ]);
+              }}
+              className="px-2.5 py-1 rounded-full border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold hover:border-amber-500"
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleAsk} className="flex gap-2">
           <input
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask e.g. 'Low stock items kaun se hain?' or 'Inventory summary do'"
+            placeholder="Ask in English or Roman Urdu (e.g. 'Which items need reordering?')"
             className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
           />
           <button
