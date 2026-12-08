@@ -306,7 +306,7 @@ export function App(): React.JSX.Element {
         sb.from('org_staff').select('*'),
         sb.from('cloud_products').select('id, org_id, name, barcode, selling_price_minor, stock_quantity, is_active').limit(200),
         sb.from('cloud_sales').select('id, org_id, counter_code, invoice_number, grand_total_minor, tender_type, created_at').order('created_at', { ascending: false }).limit(200),
-        sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(300),
+        sb.from('audit_logs').select('*').neq('action', 'WEB_ORG_SNAPSHOT').order('created_at', { ascending: false }).limit(300),
         sb.from('complaints').select('*').order('created_at', { ascending: false }).limit(200),
       ]);
 

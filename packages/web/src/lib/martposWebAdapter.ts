@@ -163,12 +163,56 @@ const SYNCABLE_KEYS = new Set([
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
+export async function syncLocalStaffToSupabase(explicitOrgId?: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    const rawUser = localStorage.getItem('martpos_user');
+    const parsedUser = rawUser ? (JSON.parse(rawUser) as { orgId?: string; storeName?: string }) : {};
+    const orgId = explicitOrgId || parsedUser.orgId || '';
+    if (!UUID_REGEX.test(orgId)) return;
+
+    const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const usersRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_users`);
+    const localUsers = usersRaw ? (JSON.parse(usersRaw) as PublicUser[]) : [];
+    const staffRaw = localStorage.getItem('martpos_org_staff_accounts');
+    const staffList = staffRaw ? (JSON.parse(staffRaw) as Array<Record<string, unknown>>) : [];
+
+    for (const u of localUsers) {
+      if (!u.username || u.role === 'admin') continue;
+      const uname = u.username.trim().toLowerCase();
+      const matchedCred = staffList.find(
+        (s) =>
+          (s.orgId === orgId || String(s.orgName || '').toLowerCase() === String(parsedUser.storeName || '').toLowerCase()) &&
+          String(s.username || '').toLowerCase() === uname,
+      );
+      const passcode = typeof matchedCred?.password === 'string' && matchedCred.password ? matchedCred.password : undefined;
+      const payload: Record<string, unknown> = {
+        org_id: orgId,
+        username: uname,
+        full_name: u.full_name || uname,
+        role: u.role,
+        allowed_modules: u.allowed_modules ?? ['*'],
+        assigned_counter: u.assigned_counter ?? 'counter-1',
+        is_active: u.is_active !== false,
+        updated_at: new Date().toISOString(),
+      };
+      if (passcode) payload.passcode = passcode;
+      await sb.from('org_staff').upsert(payload, { onConflict: 'org_id,username' });
+    }
+  } catch {
+    // Best-effort sync
+  }
+}
+
 export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
   try {
     const rawUser = localStorage.getItem('martpos_user');
-    const parsedUser = rawUser ? (JSON.parse(rawUser) as { orgId?: string; storeName?: string; username?: string }) : {};
+    const parsedUser = rawUser
+      ? (JSON.parse(rawUser) as { orgId?: string; storeName?: string; username?: string; role?: string })
+      : {};
     const orgId = explicitOrgId || parsedUser.orgId || '';
     if (!UUID_REGEX.test(orgId)) return;
 
@@ -186,16 +230,22 @@ export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<vo
     }
     if (Object.keys(tables).length === 0) return;
 
-    await sb.from('sync_log').insert({
+    await sb.from('audit_logs').insert({
       org_id: orgId,
-      table_name: 'web_org_snapshot',
-      record_id: orgId,
-      action: 'SNAPSHOT',
-      payload: {
+      org_name: parsedUser.storeName || 'Organization',
+      actor: parsedUser.username || 'system',
+      actor_role: parsedUser.role || 'admin',
+      action: 'WEB_ORG_SNAPSHOT',
+      details: JSON.stringify({
         updated_at: new Date().toISOString(),
         tables,
-      },
+      }),
+      client_type: 'web',
     });
+
+    if (parsedUser.role === 'admin') {
+      void syncLocalStaffToSupabase(orgId);
+    }
   } catch {
     // Best-effort cloud snapshot; offline-safe
   }
@@ -206,25 +256,25 @@ export async function hydrateOrgSnapshotFromCloud(orgId: string): Promise<boolea
   if (!sb || !UUID_REGEX.test(orgId)) return false;
   try {
     const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    // Check if this browser already has local products/sales
     const existingProductsRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_products`);
     const existingSalesRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_sales`);
     const hasLocalProducts = existingProductsRaw && JSON.parse(existingProductsRaw)?.length > 0;
     const hasLocalSales = existingSalesRaw && JSON.parse(existingSalesRaw)?.length > 0;
 
     const { data } = await sb
-      .from('sync_log')
-      .select('payload')
+      .from('audit_logs')
+      .select('details')
       .eq('org_id', orgId)
-      .eq('table_name', 'web_org_snapshot')
+      .eq('action', 'WEB_ORG_SNAPSHOT')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    const tables = (data?.payload as { tables?: Record<string, unknown> } | null)?.tables;
+    if (!data?.details || typeof data.details !== 'string') return false;
+    const parsed = JSON.parse(data.details) as { tables?: Record<string, unknown> };
+    const tables = parsed?.tables;
     if (!tables || typeof tables !== 'object') return false;
 
-    // Hydrate any missing tables, or overwrite if browser has no local business data yet
     for (const [key, val] of Object.entries(tables)) {
       if (!SYNCABLE_KEYS.has(key)) continue;
       const storageKey = `${STORAGE_ROOT}${scope}_${key}`;
