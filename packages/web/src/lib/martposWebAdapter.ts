@@ -761,11 +761,122 @@ export function initMartposWebAdapter(): MartposApi {
 
     // ─── Barcode Printing Jobs ──────────────────────────────────────────────
     printJobs: {
-      list: async () => ok<PrintJobRow[]>([]),
-      create: async () => ok({} as PrintJobRow),
-      updateStatus: async () => ok({} as PrintJobRow),
-      retry: async () => ok({} as PrintJobRow),
-      clearPrinted: async () => ok({ clearedCount: 0 }),
+      list: async (params) => {
+        const jobs = getStored<PrintJobRow[]>('print_jobs', []);
+        const products = getStored<ProductRow[]>('products', getInitialProducts());
+        const enriched = jobs.map((job) => {
+          for (const p of products) {
+            const v = (p.variants || []).find((vr) => vr.id === job.variant_id);
+            if (v) {
+              const bc =
+                (v.barcodes || []).find((b) => b.id === job.barcode_id) ??
+                (v.barcodes || []).find((b) => b.is_primary) ??
+                (v.barcodes || [])[0];
+              return {
+                ...job,
+                product_id: p.id,
+                product_name: p.name,
+                variant_name: v.variant_name,
+                sku: v.sku,
+                barcode: bc?.barcode ?? job.barcode ?? null,
+                barcode_type: bc?.barcode_type ?? job.barcode_type ?? 'EAN13',
+                selling_price_minor: v.selling_price_minor,
+              };
+            }
+          }
+          return job;
+        });
+
+        let filtered = enriched;
+        if (params?.status) {
+          filtered = filtered.filter((j) => j.status === params.status);
+        }
+        if (params?.search?.trim()) {
+          const q = params.search.trim().toLowerCase();
+          filtered = filtered.filter(
+            (j) =>
+              (j.product_name || '').toLowerCase().includes(q) ||
+              (j.variant_name || '').toLowerCase().includes(q) ||
+              (j.sku || '').toLowerCase().includes(q) ||
+              (j.barcode || '').toLowerCase().includes(q),
+          );
+        }
+        return ok<PrintJobRow[]>([...filtered].sort((a, b) => b.id - a.id));
+      },
+      create: async (input) => {
+        const jobs = getStored<PrintJobRow[]>('print_jobs', []);
+        const products = getStored<ProductRow[]>('products', getInitialProducts());
+        const ts = new Date().toISOString();
+        let productId: number | null = null;
+        let productName: string | null = null;
+        let variantName: string | null = null;
+        let sku: string | null = null;
+        let barcodeVal: string | null = null;
+        let barcodeType: string | null = 'EAN13';
+        let sellingPriceMinor: number | null = null;
+
+        for (const p of products) {
+          const v = (p.variants || []).find((vr) => vr.id === input.variant_id);
+          if (v) {
+            const bc =
+              (v.barcodes || []).find((b) => b.id === input.barcode_id) ??
+              (v.barcodes || []).find((b) => b.is_primary) ??
+              (v.barcodes || [])[0];
+            productId = p.id;
+            productName = p.name;
+            variantName = v.variant_name;
+            sku = v.sku;
+            barcodeVal = bc?.barcode ?? null;
+            barcodeType = bc?.barcode_type ?? 'EAN13';
+            sellingPriceMinor = v.selling_price_minor;
+            break;
+          }
+        }
+
+        const nextJobId = jobs.reduce((maxId, j) => Math.max(maxId, Number(j.id || 0)), 0) + 1;
+        const newJob: PrintJobRow = {
+          id: nextJobId,
+          variant_id: input.variant_id,
+          barcode_id: input.barcode_id,
+          quantity: Math.max(1, Number(input.quantity || 1)),
+          status: 'pending',
+          created_at: ts,
+          updated_at: ts,
+          product_id: productId,
+          product_name: productName,
+          variant_name: variantName,
+          sku,
+          barcode: barcodeVal,
+          barcode_type: barcodeType,
+          selling_price_minor: sellingPriceMinor,
+        };
+        jobs.push(newJob);
+        setStored('print_jobs', jobs);
+        return ok(newJob);
+      },
+      updateStatus: async (id, status) => {
+        const jobs = getStored<PrintJobRow[]>('print_jobs', []);
+        const idx = jobs.findIndex((j) => j.id === id);
+        if (idx === -1) return fail('Print job not found');
+        jobs[idx] = { ...jobs[idx], status, updated_at: new Date().toISOString() };
+        setStored('print_jobs', jobs);
+        return ok(jobs[idx]);
+      },
+      retry: async (id) => {
+        const jobs = getStored<PrintJobRow[]>('print_jobs', []);
+        const idx = jobs.findIndex((j) => j.id === id);
+        if (idx === -1) return fail('Print job not found');
+        jobs[idx] = { ...jobs[idx], status: 'pending', updated_at: new Date().toISOString() };
+        setStored('print_jobs', jobs);
+        return ok(jobs[idx]);
+      },
+      clearPrinted: async () => {
+        const jobs = getStored<PrintJobRow[]>('print_jobs', []);
+        const remaining = jobs.filter((j) => j.status !== 'printed');
+        const clearedCount = jobs.length - remaining.length;
+        setStored('print_jobs', remaining);
+        return ok({ clearedCount });
+      },
     },
 
     // ─── Point of Sale (POS) & Sales Transactions ───────────────────────────
@@ -2700,7 +2811,39 @@ export function initMartposWebAdapter(): MartposApi {
         return ok<TestPrintResult>({ success: true, printerName: 'Thermal 80mm', message: 'Print job dispatched' });
       },
       openDrawer: async () => ok({ success: true, message: 'Cash drawer trigger sent' }),
-      printSilent: async () => {
+      printSilent: async (options) => {
+        if (options?.html && typeof document !== 'undefined') {
+          const iframe = document.createElement('iframe');
+          iframe.style.position = 'fixed';
+          iframe.style.right = '0';
+          iframe.style.bottom = '0';
+          iframe.style.width = '0';
+          iframe.style.height = '0';
+          iframe.style.border = '0';
+          iframe.style.visibility = 'hidden';
+          document.body.appendChild(iframe);
+
+          const doc = iframe.contentWindow?.document;
+          if (doc) {
+            doc.open();
+            doc.write(options.html);
+            doc.close();
+            setTimeout(() => {
+              iframe.contentWindow?.focus();
+              iframe.contentWindow?.print();
+              setTimeout(() => {
+                if (document.body.contains(iframe)) {
+                  document.body.removeChild(iframe);
+                }
+              }, 3000);
+            }, 250);
+          }
+          return ok<PrintSilentResult>({
+            success: true,
+            printerName: options.printerName || 'Browser Print',
+            message: 'Print job dispatched',
+          });
+        }
         if (typeof window !== 'undefined') {
           window.print();
         }
