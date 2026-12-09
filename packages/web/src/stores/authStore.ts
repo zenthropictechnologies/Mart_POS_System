@@ -72,6 +72,12 @@ interface AuthState {
 
   can: (permission?: string) => boolean;
   canAccessModule: (moduleId?: string) => boolean;
+  applyLivePermissions: (updates: {
+    allowed_modules?: string[];
+    role?: StaffRole;
+    is_active?: boolean;
+    assigned_counter?: string;
+  }) => void;
 
   initAuth: () => Promise<void>;
   sendOtp: (target: string, channel: 'email' | 'phone') => Promise<{ success: boolean; previewCode?: string; error?: string }>;
@@ -122,12 +128,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const u = get().currentUser;
     if (!u || !moduleId) return false;
     if (u.role === 'admin') return true;
-    if (Array.isArray(u.allowed_modules) && u.allowed_modules.length > 0 && !u.allowed_modules.includes('*')) {
-      return u.allowed_modules.includes(moduleId);
+    const hasWildcardOnly =
+      Array.isArray(u.allowed_modules) &&
+      u.allowed_modules.length === 1 &&
+      u.allowed_modules[0] === '*';
+    if (Array.isArray(u.allowed_modules) && !hasWildcardOnly) {
+      return u.allowed_modules.filter((m) => m !== '*').includes(moduleId);
     }
     if (u.role === 'store_manager') return !['users', 'audit-logs', 'settings'].includes(moduleId);
     if (u.role === 'finance') return ['dashboard', 'inventory', 'expenses', 'cash', 'reports', 'notifications'].includes(moduleId);
     return ['dashboard', 'pos', 'products', 'inventory', 'customers', 'returns', 'cash', 'notifications'].includes(moduleId);
+  },
+
+  applyLivePermissions: (updates) => {
+    const current = get().currentUser;
+    if (!current || current.role === 'admin') return;
+    if (updates.is_active === false) {
+      void get().logout();
+      return;
+    }
+    const nextUser: WebUser = {
+      ...current,
+      allowed_modules: Array.isArray(updates.allowed_modules) ? updates.allowed_modules : current.allowed_modules,
+      role: updates.role ?? current.role,
+      assigned_counter: updates.assigned_counter ?? current.assigned_counter,
+    };
+    try {
+      localStorage.setItem('martpos_user', JSON.stringify(nextUser));
+    } catch {
+      // ignore
+    }
+    set({ user: nextUser, currentUser: nextUser });
   },
 
   openLogoutModal: () => set({ isLogoutModalOpen: true }),

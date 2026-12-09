@@ -6,9 +6,11 @@ import { AppRoutes } from '@/routes';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/Toast';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, type StaffRole } from '@/stores/authStore';
 import { heartbeatOrgSession } from '@/lib/sessionLock';
 import { syncOrgSnapshotToCloud, hydrateOrgSnapshotFromCloud, hasLocalBusinessData } from '@/lib/martposWebAdapter';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { showToast } from '@/components/ui/Toast';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -46,7 +48,7 @@ export default function App(): React.JSX.Element {
       window.removeEventListener('popstate', handleLocation);
     };
   }, []);
-  const { isAuthenticated, isInitializing, initAuth, currentUser } = useAuthStore();
+  const { isAuthenticated, isInitializing, initAuth, currentUser, applyLivePermissions } = useAuthStore();
   const { loadSettings } = useSettingsStore();
   const { initTheme } = useThemeStore();
 
@@ -67,6 +69,86 @@ export default function App(): React.JSX.Element {
     }, 60_000);
     return () => clearInterval(interval);
   }, [isAuthenticated, currentUser?.orgId, currentUser?.role, loadSettings]);
+
+  // Live permission sync for logged-in subusers (Realtime WebSocket + 8s polling fallback)
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.orgId || currentUser.role === 'admin') return;
+    const sb = getSupabase();
+    if (!sb || !isSupabaseConfigured) return;
+
+    const orgId = currentUser.orgId;
+    const uname = (currentUser.username || '').toLowerCase();
+
+    const applyIfChanged = (row: {
+      allowed_modules?: unknown;
+      role?: unknown;
+      is_active?: unknown;
+      assigned_counter?: unknown;
+    }) => {
+      if (row.is_active === false) {
+        showToast('error', 'Your account has been deactivated by an administrator.');
+        applyLivePermissions({ is_active: false });
+        return;
+      }
+      const nextModules = Array.isArray(row.allowed_modules) ? (row.allowed_modules as string[]) : undefined;
+      const latestUser = useAuthStore.getState().currentUser;
+      const prevStr = JSON.stringify(latestUser?.allowed_modules ?? []);
+      const nextStr = JSON.stringify(nextModules ?? []);
+      const nextRole = typeof row.role === 'string' ? (row.role as StaffRole) : undefined;
+      const nextCounter = typeof row.assigned_counter === 'string' ? row.assigned_counter : undefined;
+
+      if (prevStr !== nextStr || (nextRole && nextRole !== latestUser?.role) || (nextCounter && nextCounter !== latestUser?.assigned_counter)) {
+        applyLivePermissions({
+          allowed_modules: nextModules,
+          role: nextRole,
+          assigned_counter: nextCounter,
+          is_active: true,
+        });
+        if (prevStr !== nextStr) {
+          showToast('info', 'Your screen permissions were updated by your administrator.');
+        }
+      }
+    };
+
+    const fetchLatestPerms = async () => {
+      try {
+        const { data } = await sb
+          .from('org_staff')
+          .select('allowed_modules, role, is_active, assigned_counter')
+          .eq('org_id', orgId)
+          .ilike('username', uname)
+          .limit(1)
+          .maybeSingle();
+        if (data) applyIfChanged(data);
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    void fetchLatestPerms();
+    const pollTimer = setInterval(() => {
+      void fetchLatestPerms();
+    }, 8_000);
+
+    const channel = sb
+      .channel(`staff-perms-${orgId}-${uname}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'org_staff', filter: `org_id=eq.${orgId}` },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | undefined;
+          if (row && String(row.username || '').toLowerCase() === uname) {
+            applyIfChanged(row);
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(pollTimer);
+      void sb.removeChannel(channel);
+    };
+  }, [isAuthenticated, currentUser?.orgId, currentUser?.username, currentUser?.role, applyLivePermissions]);
 
   useEffect(() => {
     let cancelled = false;

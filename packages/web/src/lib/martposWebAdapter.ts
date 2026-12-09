@@ -2061,12 +2061,16 @@ export function initMartposWebAdapter(): MartposApi {
         return ok(found.allowed_modules ?? []);
       },
       updatePermissions: async (userId: number, allowed_modules: string[]) => {
+        const normalizedModules =
+          allowed_modules.length === 1 && allowed_modules[0] === '*'
+            ? ['*']
+            : allowed_modules.filter((m) => m !== '*');
         const users = getStored<PublicUser[]>('users', []);
         const idx = users.findIndex((u) => u.id === userId);
         if (idx === -1) return fail('User not found in this organization');
         const updatedUser: PublicUser = {
           ...users[idx]!,
-          allowed_modules,
+          allowed_modules: normalizedModules,
           updated_at: new Date().toISOString(),
         };
         users[idx] = updatedUser;
@@ -2084,19 +2088,19 @@ export function initMartposWebAdapter(): MartposApi {
               s.orgId === curOrgId &&
               String(s.username).toLowerCase() === updatedUser.username.toLowerCase()
             ) {
-              s.allowed_modules = allowed_modules;
+              s.allowed_modules = normalizedModules;
             }
           }
           localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
 
-          // Best-effort sync of org-scoped allowed_modules to Supabase org_staff
+          // Sync of org-scoped allowed_modules to Supabase org_staff immediately
           const sb = getSupabase();
           if (sb && curOrgId) {
             const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
             if (uuidRegex.test(curOrgId)) {
-              void sb
+              await sb
                 .from('org_staff')
-                .update({ allowed_modules, updated_at: new Date().toISOString() })
+                .update({ allowed_modules: normalizedModules, updated_at: new Date().toISOString() })
                 .eq('org_id', curOrgId)
                 .eq('username', updatedUser.username.toLowerCase());
             }
