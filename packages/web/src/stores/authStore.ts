@@ -546,6 +546,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             if (remoteStaff.is_active === false) {
               return { success: false, error: 'This staff account is deactivated. Contact your store administrator.' };
             }
+            const normalizeStaffRole = (r: string | null | undefined): StaffRole => {
+              const v = (r || 'cashier').toLowerCase();
+              if (v === 'manager') return 'store_manager';
+              if (v === 'admin' || v === 'store_manager' || v === 'cashier' || v === 'finance') return v;
+              return 'cashier';
+            };
             const syncedAccount: StaffAccount = {
               id: (remoteStaff.id as string) || userInOrg?.id || `stf_${Date.now()}`,
               orgId: orgRow.id as string,
@@ -553,7 +559,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               username: (remoteStaff.username as string) || cleanUser,
               fullName: (remoteStaff.full_name as string) || userInOrg?.fullName || cleanUser,
               password: (remoteStaff.passcode as string) || userInOrg?.password || '',
-              role: (remoteStaff.role as StaffRole) || userInOrg?.role || 'cashier',
+              role: normalizeStaffRole(remoteStaff.role as string) || userInOrg?.role || 'cashier',
               allowed_modules: Array.isArray(remoteStaff.allowed_modules)
                 ? (remoteStaff.allowed_modules as string[])
                 : userInOrg?.allowed_modules,

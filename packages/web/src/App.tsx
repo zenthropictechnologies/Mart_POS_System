@@ -8,7 +8,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/Toast';
 import { useAuthStore } from '@/stores/authStore';
 import { heartbeatOrgSession } from '@/lib/sessionLock';
-import { syncOrgSnapshotToCloud } from '@/lib/martposWebAdapter';
+import { syncOrgSnapshotToCloud, hydrateOrgSnapshotFromCloud, hasLocalBusinessData } from '@/lib/martposWebAdapter';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -52,12 +52,18 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.orgId) return;
-    void loadSettings();
-    if (currentUser.role === 'admin') {
-      void syncOrgSnapshotToCloud(currentUser.orgId);
-    }
+    const orgId = currentUser.orgId;
+    const syncOnBoot = async () => {
+      if (!hasLocalBusinessData(orgId)) {
+        await hydrateOrgSnapshotFromCloud(orgId);
+      } else if (currentUser.role === 'admin') {
+        void syncOrgSnapshotToCloud(orgId);
+      }
+      await loadSettings();
+    };
+    void syncOnBoot();
     const interval = setInterval(() => {
-      void heartbeatOrgSession(currentUser.orgId!);
+      void heartbeatOrgSession(orgId);
     }, 60_000);
     return () => clearInterval(interval);
   }, [isAuthenticated, currentUser?.orgId, currentUser?.role, loadSettings]);

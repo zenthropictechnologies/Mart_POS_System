@@ -205,6 +205,25 @@ export async function syncLocalStaffToSupabase(explicitOrgId?: string): Promise<
   }
 }
 
+export function hasLocalBusinessData(explicitOrgId?: string): boolean {
+  try {
+    const rawUser = localStorage.getItem('martpos_user');
+    const parsedUser = rawUser ? (JSON.parse(rawUser) as { orgId?: string }) : {};
+    const orgId = explicitOrgId || parsedUser.orgId || '';
+    const scope = (orgId || getCurrentOrgScope()).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    for (const key of ['products', 'sales', 'purchases', 'customers', 'suppliers', 'expenses']) {
+      const raw = localStorage.getItem(`${STORAGE_ROOT}${scope}_${key}`);
+      if (raw) {
+        const arr = JSON.parse(raw) as unknown;
+        if (Array.isArray(arr) && arr.length > 0) return true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
@@ -215,6 +234,9 @@ export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<vo
       : {};
     const orgId = explicitOrgId || parsedUser.orgId || '';
     if (!UUID_REGEX.test(orgId)) return;
+
+    // Never overwrite cloud snapshot from an empty browser!
+    if (!hasLocalBusinessData(orgId)) return;
 
     const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     const tables: Record<string, unknown> = {};
@@ -256,34 +278,53 @@ export async function hydrateOrgSnapshotFromCloud(orgId: string): Promise<boolea
   if (!sb || !UUID_REGEX.test(orgId)) return false;
   try {
     const scope = orgId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    const existingProductsRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_products`);
-    const existingSalesRaw = localStorage.getItem(`${STORAGE_ROOT}${scope}_sales`);
-    const hasLocalProducts = existingProductsRaw && JSON.parse(existingProductsRaw)?.length > 0;
-    const hasLocalSales = existingSalesRaw && JSON.parse(existingSalesRaw)?.length > 0;
+    const alreadyHasData = hasLocalBusinessData(orgId);
 
-    const { data } = await sb
+    const { data: rows } = await sb
       .from('audit_logs')
       .select('details')
       .eq('org_id', orgId)
       .eq('action', 'WEB_ORG_SNAPSHOT')
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(10);
 
-    if (!data?.details || typeof data.details !== 'string') return false;
-    const parsed = JSON.parse(data.details) as { tables?: Record<string, unknown> };
-    const tables = parsed?.tables;
-    if (!tables || typeof tables !== 'object') return false;
+    if (!rows || rows.length === 0) return false;
 
-    for (const [key, val] of Object.entries(tables)) {
+    // Pick the newest snapshot that actually contains business data
+    let chosenTables: Record<string, unknown> | null = null;
+    for (const r of rows) {
+      if (!r?.details || typeof r.details !== 'string') continue;
+      try {
+        const parsed = JSON.parse(r.details) as { tables?: Record<string, unknown> };
+        const t = parsed?.tables;
+        if (!t || typeof t !== 'object') continue;
+        const hasBiz = ['products', 'sales', 'purchases', 'customers', 'suppliers', 'expenses'].some(
+          (k) => Array.isArray(t[k]) && (t[k] as unknown[]).length > 0,
+        );
+        if (hasBiz) {
+          chosenTables = t;
+          break;
+        }
+        if (!chosenTables) chosenTables = t;
+      } catch {
+        // skip malformed snapshot
+      }
+    }
+
+    if (!chosenTables) return false;
+
+    for (const [key, val] of Object.entries(chosenTables)) {
       if (!SYNCABLE_KEYS.has(key)) continue;
       const storageKey = `${STORAGE_ROOT}${scope}_${key}`;
       const existing = localStorage.getItem(storageKey);
-      if (!hasLocalProducts && !hasLocalSales) {
+      if (!alreadyHasData) {
         localStorage.setItem(storageKey, JSON.stringify(val));
       } else if (existing === null) {
         localStorage.setItem(storageKey, JSON.stringify(val));
       }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('martpos-settings-updated'));
     }
     return true;
   } catch {
