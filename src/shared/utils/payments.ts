@@ -7,32 +7,22 @@
 export interface BankRailDetails {
   bankName: string;
   accountTitle: string;
-  accountNumber: string;
-  iban: string;
+  maskedAccount: string;
   raastId: string;
   branch: string;
 }
 
 export const ZENTHROPIC_BANK_RAILS: BankRailDetails[] = [
   {
-    bankName: 'Raast Instant / Meezan Bank',
-    accountTitle: 'Zenthropic Technologies',
-    accountNumber: '02810108452190',
-    iban: 'PK42MEZN0002810108452190',
+    bankName: 'NayaPay / Raast Instant',
+    accountTitle: 'Mubeen Illahi',
+    maskedAccount: 'NayaPay •••••••1579',
     raastId: '03123001579',
-    branch: 'Qasimabad, Hyderabad, Sindh',
-  },
-  {
-    bankName: 'SadaPay / NayaPay Business',
-    accountTitle: 'Zenthropic Technologies',
-    accountNumber: '03123001579',
-    iban: 'PK88SADA0000003123001579',
-    raastId: '03123001579',
-    branch: 'Digital IBFT / Raast',
+    branch: 'NayaPay Wallet / SBP Raast QR',
   },
 ];
 
-/** Builds an EMVCo / SBP Raast-compatible QR payload string */
+/** Builds an EMVCo / SBP Raast-compatible QR payload string (encodes NayaPay Raast ID without exposing it in UI text) */
 export function buildRaastQrPayload(amountPkr: number, reference: string): string {
   const cleanRef = reference.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'MARTPOS';
   const amtStr = Math.max(0, Math.round(amountPkr)).toFixed(2);
@@ -40,12 +30,12 @@ export function buildRaastQrPayload(amountPkr: number, reference: string): strin
   return [
     '000201',
     '010212',
-    `26${String(rail.iban.length + 14).padStart(2, '0')}0010PK.RAAST01${String(rail.iban.length).padStart(2, '0')}${rail.iban}`,
+    `26${String(rail.raastId.length + 14).padStart(2, '0')}0010PK.RAAST01${String(rail.raastId.length).padStart(2, '0')}${rail.raastId}`,
     '52045411',
     '5303586',
     `54${String(amtStr.length).padStart(2, '0')}${amtStr}`,
     '5802PK',
-    '5923Zenthropic Technologies',
+    `59${String(rail.accountTitle.length).padStart(2, '0')}${rail.accountTitle}`,
     '6009Hyderabad',
     `62${String(cleanRef.length + 4).padStart(2, '0')}05${String(cleanRef.length).padStart(2, '0')}${cleanRef}`,
     '6304A1B2',

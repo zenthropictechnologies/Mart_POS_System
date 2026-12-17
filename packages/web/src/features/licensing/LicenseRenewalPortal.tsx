@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { SUBSCRIPTION_PLANS, type BillingCycle, type PaymentProvider, type PlanId } from '@shared/constants/plans';
 import {
@@ -7,7 +8,7 @@ import {
   triggerApplePayOrWallet,
   validatePaymentReference,
 } from '@shared/utils/payments';
-import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft, Smartphone, Landmark, Copy } from 'lucide-react';
+import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft, Smartphone, Landmark } from 'lucide-react';
 
 interface LicenseRenewalPortalProps {
   defaultOrgName?: string;
@@ -34,6 +35,7 @@ export function LicenseRenewalPortal({
   const [dbBackupJson, setDbBackupJson] = useState<string>('');
   const [dbBackupFileName, setDbBackupFileName] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
     licenseKey: string;
@@ -44,6 +46,14 @@ export function LicenseRenewalPortal({
   const isUpgradeToOnline = defaultPlan === 'offline_single' && targetPlan !== 'offline_single';
   const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === targetPlan) ?? SUBSCRIPTION_PLANS[0]!;
   const amountPkr = billingCycle === 'yearly' ? planObj.yearlyPkr : planObj.monthlyPkr;
+
+  useEffect(() => {
+    if (paymentProvider !== 'raast' && paymentProvider !== 'bank_transfer') return;
+    const payload = buildRaastQrPayload(amountPkr, orgName || 'MARTPOS');
+    void QRCode.toDataURL(payload, { width: 176, margin: 1 })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => setQrDataUrl(''));
+  }, [paymentProvider, amountPkr, orgName]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
@@ -279,7 +289,7 @@ export function LicenseRenewalPortal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold mb-1">Organization Name *</label>
-              <input required value={orgName} onChange={(e) => setOrgName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950" placeholder="e.g. Kings Mini Mart" />
+              <input required value={orgName} onChange={(e) => setOrgName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950" placeholder="e.g. MartPOS Super Store" />
             </div>
             <div>
               <label className="block font-bold mb-1">Registered Email *</label>
@@ -379,37 +389,36 @@ export function LicenseRenewalPortal({
           </div>
 
           {(paymentProvider === 'raast' || paymentProvider === 'bank_transfer') && (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Landmark className="w-4 h-4" /> Free Zero-Fee Pakistani Bank &amp; Raast Details
+                  <Landmark className="w-4 h-4" /> Scan NayaPay / Raast QR to Pay (0% Fee)
                 </span>
                 <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                  0% Gateway Fee
+                  Private &amp; Secure QR
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {ZENTHROPIC_BANK_RAILS.map((rail) => (
-                  <div key={rail.iban} className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
-                    <div className="font-bold text-[11px]">{rail.bankName}</div>
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400">Title: {rail.accountTitle}</div>
-                    <div className="flex items-center justify-between gap-1 font-mono text-[10px] bg-slate-100 dark:bg-slate-900 px-2 py-1 rounded">
-                      <span className="truncate">{rail.iban}</span>
-                      <button
-                        type="button"
-                        onClick={() => void navigator.clipboard?.writeText(rail.iban)}
-                        className="text-amber-600 hover:text-amber-500 shrink-0"
-                        title="Copy IBAN"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <div className="text-[10px] text-slate-500">Raast ID: <strong className="font-mono">{rail.raastId}</strong></div>
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                {qrDataUrl && (
+                  <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs shrink-0">
+                    <img src={qrDataUrl} alt="NayaPay Raast QR Code" className="w-36 h-36 block" />
                   </div>
-                ))}
-              </div>
-              <div className="text-[10px] font-mono text-slate-600 dark:text-slate-400 break-all bg-white/70 dark:bg-slate-950/70 p-2 rounded border border-slate-200 dark:border-slate-800">
-                Raast EMVCo Payload: {buildRaastQrPayload(amountPkr, orgName || 'MARTPOS')}
+                )}
+                <div className="space-y-1.5 text-xs flex-1">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {ZENTHROPIC_BANK_RAILS[0]!.bankName}
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    Account Title: <strong>{ZENTHROPIC_BANK_RAILS[0]!.accountTitle}</strong>
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    Account: <strong className="font-mono">{ZENTHROPIC_BANK_RAILS[0]!.maskedAccount}</strong>
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Open NayaPay, SadaPay, JazzCash, EasyPaisa, or any Pakistani Banking App, scan this QR code to pay{' '}
+                    <strong>PKR {amountPkr.toLocaleString()}</strong>, and enter your TID above.
+                  </p>
+                </div>
               </div>
             </div>
           )}

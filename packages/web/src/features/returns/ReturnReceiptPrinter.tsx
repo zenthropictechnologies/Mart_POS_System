@@ -17,7 +17,7 @@ interface SalesReturnReceiptProps {
 export function SalesReturnReceipt({ returnData, onClose }: SalesReturnReceiptProps): React.JSX.Element {
   const receiptRef = useRef<HTMLDivElement>(null);
   const { settings } = useSettingsStore();
-  const storeName = settings['store.name'] || 'Kings Mart';
+  const storeName = settings['store.name'] || 'MartPOS';
   const storeLogo = settings['store.logo'];
   const storeAddress = settings['store.address'];
   const storePhone = settings['store.phone'];
@@ -181,7 +181,7 @@ interface SalesExchangeReceiptProps {
 export function SalesExchangeReceipt({ exchangeData, onClose }: SalesExchangeReceiptProps): React.JSX.Element {
   const receiptRef = useRef<HTMLDivElement>(null);
   const { settings } = useSettingsStore();
-  const storeName = settings['store.name'] || 'Kings Mart';
+  const storeName = settings['store.name'] || 'MartPOS';
   const storeLogo = settings['store.logo'];
   const storeAddress = settings['store.address'];
   const storePhone = settings['store.phone'];
@@ -353,7 +353,7 @@ interface SupplierReturnReceiptProps {
 export function SupplierReturnReceipt({ returnData, onClose }: SupplierReturnReceiptProps): React.JSX.Element {
   const receiptRef = useRef<HTMLDivElement>(null);
   const { settings } = useSettingsStore();
-  const storeName = settings['store.name'] || 'Kings Mart';
+  const storeName = settings['store.name'] || 'MartPOS';
   const storeLogo = settings['store.logo'];
   const storeAddress = settings['store.address'];
   const storePhone = settings['store.phone'];

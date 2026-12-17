@@ -19,7 +19,7 @@ export function ReceiptPreview({ sale, onClose, isReprint }: ReceiptPreviewProps
   const hasPrintedRef = useRef(false);
   const { settings } = useSettingsStore();
 
-  const storeName = settings['store.name'] || 'Kings Mart';
+  const storeName = settings['store.name'] || 'MartPOS';
   const storeLogo = settings['store.logo'];
   const storeAddress = settings['store.address'];
   const storePhone = settings['store.phone'];

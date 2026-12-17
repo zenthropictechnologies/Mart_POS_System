@@ -302,7 +302,7 @@ export function SettingsPage(): React.JSX.Element {
   };
 
   if (isLoading) {
-    return <LoadingState message="Loading Kings Mart settings..." />;
+    return <LoadingState message="Loading MartPOS settings..." />;
   }
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Store; adminOnly?: boolean }> = [
@@ -316,7 +316,7 @@ export function SettingsPage(): React.JSX.Element {
     { id: 'security', label: 'Security & Access', icon: Shield, adminOnly: true },
     { id: 'backup', label: 'Backup & Restore', icon: Database, adminOnly: true },
     { id: 'licensing', label: 'Software License', icon: Key },
-    { id: 'about', label: 'About Kings Mart', icon: Info },
+    { id: 'about', label: 'About MartPOS', icon: Info },
   ];
 
   const visibleTabs = tabs.filter((t) => !t.adminOnly || isManager);
@@ -738,7 +738,7 @@ export function SettingsPage(): React.JSX.Element {
                       </div>
                     )}
                     <p className="font-bold text-xs uppercase">
-                      {settings['store.name'] || 'Kings Mart'}
+                      {settings['store.name'] || 'MartPOS'}
                     </p>
                     {settings['store.address'] && (
                       <p className="text-[10px] text-slate-500">{settings['store.address']}</p>
@@ -1778,7 +1778,7 @@ export function SettingsPage(): React.JSX.Element {
               <p>
                 <span className="text-slate-500">Store:</span>{' '}
                 <span className="font-semibold">
-                  {validationResult.metadata?.store_name || 'Kings Mart'}
+                  {validationResult.metadata?.store_name || 'MartPOS'}
                 </span>
               </p>
               <p>

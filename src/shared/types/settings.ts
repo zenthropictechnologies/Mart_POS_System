@@ -60,11 +60,11 @@ export interface SettingItem<K extends SettingKey = SettingKey> {
 export type SettingsMap = Partial<AppSettings>;
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  'store.name': 'Kings Mart',
+  'store.name': 'MartPOS',
   'store.logo': '',
   'store.address': 'Main Commercial Area, Store #1',
   'store.phone': '+92 123 1234567',
-  'store.email': 'info@kingsmart.local',
+  'store.email': 'info@martpos.local',
   'store.tax_number': 'NTN-1234567-8',
   'store.currency_symbol': 'Rs.',
   'store.receipt_footer': 'Thank you for shopping with us! Returns accepted within 7 days with original receipt.',

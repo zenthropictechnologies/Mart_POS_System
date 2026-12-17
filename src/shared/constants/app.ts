@@ -1,6 +1,6 @@
 import type { NavSection } from '@shared/types/app';
 
-export const APP_NAME = 'Kings Mart';
+export const APP_NAME = 'MartPOS';
 export const APP_TAGLINE = 'Offline Mart POS & Inventory Management';
 
 export const NAV_SECTIONS: NavSection[] = [

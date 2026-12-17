@@ -2870,11 +2870,93 @@ export function initMartposWebAdapter(): MartposApi {
         'settings',
       ] as const;
 
-      const buildSnapshotPayload = (): {
+      const getActiveOrgIdentity = (): { orgId: string; storeName: string; orgScope: string } => {
+        try {
+          const raw = localStorage.getItem('martpos_user');
+          if (raw) {
+            const u = JSON.parse(raw) as { orgId?: string; storeName?: string };
+            return {
+              orgId: (u.orgId || '').trim(),
+              storeName: (u.storeName || '').trim(),
+              orgScope: getCurrentOrgScope(),
+            };
+          }
+        } catch {
+          // ignore
+        }
+        return { orgId: '', storeName: '', orgScope: getCurrentOrgScope() };
+      };
+
+      const GENERIC_STORE_NAMES = new Set(['', 'martpos', 'martpos store', 'my store', 'kings mart', 'default']);
+
+      const verifyBackupOwnership = async (
+        parsed: Record<string, unknown>,
+      ): Promise<{ ok: boolean; error?: string; ownerLabel?: string }> => {
+        const active = getActiveOrgIdentity();
+        const tables = (parsed.tables && typeof parsed.tables === 'object'
+          ? (parsed.tables as Record<string, unknown>)
+          : parsed) as Record<string, unknown>;
+        const settingsObj = (tables.settings && typeof tables.settings === 'object'
+          ? (tables.settings as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+
+        const backupOrgId = typeof parsed.orgId === 'string' ? parsed.orgId.trim() : '';
+        const backupOrgScope = typeof parsed.orgScope === 'string' ? parsed.orgScope.trim() : '';
+        const backupOrgName =
+          (typeof parsed.orgName === 'string' ? parsed.orgName.trim() : '') ||
+          (typeof settingsObj['store.name'] === 'string' ? settingsObj['store.name'].trim() : '');
+
+        if (typeof parsed.backupSig === 'string' && parsed.backupSig) {
+          const { computeHmacSha256Hex } = await import('@shared/utils/security');
+          const sigPayload = `${backupOrgId}|${backupOrgScope}|${String(parsed.exportedAt || '')}`;
+          const expectedSig = await computeHmacSha256Hex(sigPayload);
+          if (expectedSig !== parsed.backupSig) {
+            return {
+              ok: false,
+              error: 'Backup integrity signature mismatch. File may be tampered or corrupted.',
+            };
+          }
+        }
+
+        if (backupOrgId && active.orgId && UUID_REGEX.test(backupOrgId) && UUID_REGEX.test(active.orgId)) {
+          if (backupOrgId.toLowerCase() !== active.orgId.toLowerCase()) {
+            return {
+              ok: false,
+              ownerLabel: backupOrgName || backupOrgId,
+              error: `Cross-organization restore blocked: this backup belongs to "${backupOrgName || 'another organization'}", not "${active.storeName || active.orgId}".`,
+            };
+          }
+        } else if (backupOrgScope && active.orgScope !== 'default' && backupOrgScope !== active.orgScope) {
+          return {
+            ok: false,
+            ownerLabel: backupOrgName || backupOrgScope,
+            error: `Cross-organization restore blocked: this backup belongs to "${backupOrgName || backupOrgScope}", not "${active.storeName || active.orgScope}".`,
+          };
+        }
+
+        if (
+          backupOrgName &&
+          active.storeName &&
+          !GENERIC_STORE_NAMES.has(backupOrgName.toLowerCase()) &&
+          !GENERIC_STORE_NAMES.has(active.storeName.toLowerCase()) &&
+          backupOrgName.toLowerCase() !== active.storeName.toLowerCase()
+        ) {
+          return {
+            ok: false,
+            ownerLabel: backupOrgName,
+            error: `Cross-organization restore blocked: backup store "${backupOrgName}" does not match your active organization "${active.storeName}".`,
+          };
+        }
+
+        return { ok: true, ownerLabel: backupOrgName || active.storeName || 'MartPOS' };
+      };
+
+      const buildSnapshotPayload = async (): Promise<{
         payload: Record<string, unknown>;
         recordsCount: number;
         json: string;
-      } => {
+      }> => {
+        const active = getActiveOrgIdentity();
         const tables: Record<string, unknown> = {};
         let recordsCount = 0;
         for (const t of BACKUP_TABLES) {
@@ -2883,11 +2965,17 @@ export function initMartposWebAdapter(): MartposApi {
           if (Array.isArray(val)) recordsCount += val.length;
           else if (val && typeof val === 'object') recordsCount += Object.keys(val).length;
         }
+        const exportedAt = new Date().toISOString();
+        const { computeHmacSha256Hex } = await import('@shared/utils/security');
+        const backupSig = await computeHmacSha256Hex(`${active.orgId}|${active.orgScope}|${exportedAt}`);
         const payload = {
           app: 'MARTPOS',
           version: '2.0.0-web',
-          orgScope: getCurrentOrgScope(),
-          exportedAt: new Date().toISOString(),
+          orgId: active.orgId,
+          orgName: active.storeName,
+          orgScope: active.orgScope,
+          exportedAt,
+          backupSig,
           tables,
         };
         const json = JSON.stringify(payload, null, 2);
@@ -2898,7 +2986,7 @@ export function initMartposWebAdapter(): MartposApi {
 
       return {
         create: async (notes?: string) => {
-          const { recordsCount, json } = buildSnapshotPayload();
+          const { recordsCount, json } = await buildSnapshotPayload();
           const now = new Date().toISOString();
           const id = String(Date.now());
           const filename = `martpos_backup_${now.slice(0, 10)}_${id.slice(-4)}.json`;
@@ -2925,7 +3013,7 @@ export function initMartposWebAdapter(): MartposApi {
           return ok<BackupMetadata[]>(list.map(({ snapshotJson: _omit, ...meta }) => meta));
         },
         getStats: async () => {
-          const { recordsCount, json } = buildSnapshotPayload();
+          const { recordsCount, json } = await buildSnapshotPayload();
           const list = getStored<BackupMetadata[]>('backups', []);
           return ok<DatabaseStats>({
             size_bytes: new TextEncoder().encode(json).byteLength,
@@ -2964,7 +3052,18 @@ export function initMartposWebAdapter(): MartposApi {
             });
           }
           try {
-            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown>; products?: unknown };
+            const parsed = JSON.parse(raw) as { tables?: Record<string, unknown>; products?: unknown } & Record<string, unknown>;
+            const ownerCheck = await verifyBackupOwnership(parsed);
+            if (!ownerCheck.ok) {
+              return ok<BackupValidationResult>({
+                is_valid: false,
+                tables_found: [],
+                missing_required_tables: [],
+                integrity_check_passed: false,
+                foreign_keys_valid: false,
+                error: ownerCheck.error,
+              });
+            }
             const tablesFound = parsed.tables
               ? Object.keys(parsed.tables)
               : Object.keys(parsed).filter((k) => Array.isArray((parsed as Record<string, unknown>)[k]));
@@ -2975,6 +3074,9 @@ export function initMartposWebAdapter(): MartposApi {
               missing_required_tables: [],
               integrity_check_passed: valid,
               foreign_keys_valid: valid,
+              metadata: ownerCheck.ownerLabel
+                ? ({ store_name: ownerCheck.ownerLabel } as BackupMetadata)
+                : undefined,
               error: valid ? undefined : 'Backup JSON has no recognizable data tables.',
             });
           } catch {
@@ -2998,6 +3100,11 @@ export function initMartposWebAdapter(): MartposApi {
           if (!raw) return fail('No backup payload found to restore.');
           try {
             const parsed = JSON.parse(raw) as { tables?: Record<string, unknown> } & Record<string, unknown>;
+            const ownerCheck = await verifyBackupOwnership(parsed);
+            if (!ownerCheck.ok) {
+              pendingRestoreJson = null;
+              return fail(ownerCheck.error || 'Cross-organization backup restore blocked.');
+            }
             const sourceTables = parsed.tables ?? parsed;
             for (const [key, val] of Object.entries(sourceTables)) {
               if (Array.isArray(val) || (key === 'settings' && val && typeof val === 'object')) {
@@ -3052,7 +3159,7 @@ export function initMartposWebAdapter(): MartposApi {
           });
         },
         downloadDb: async () => {
-          const { json } = buildSnapshotPayload();
+          const { json } = await buildSnapshotPayload();
           return ok(json);
         },
       };
