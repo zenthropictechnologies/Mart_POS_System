@@ -1,7 +1,13 @@
 export type PlanId = 'free_trial' | 'offline_single' | 'single' | 'three_counters' | 'six_counters' | 'custom';
 export type BillingCycle = 'monthly' | 'yearly';
 export type SupportedCurrency = 'PKR' | 'USD' | 'AED' | 'SAR' | 'GBP' | 'EUR';
-export type PaymentProvider = 'stripe' | 'easypaisa' | 'jazzcash' | 'bank_transfer';
+export type PaymentProvider =
+  | 'apple_pay'
+  | 'raast'
+  | 'bank_transfer'
+  | 'easypaisa'
+  | 'jazzcash'
+  | 'stripe';
 
 export interface SubscriptionPlan {
   id: PlanId;
@@ -132,9 +138,12 @@ export const PAYMENT_PROVIDERS: Array<{
   id: PaymentProvider;
   name: string;
   subtitle: string;
+  badge?: string;
 }> = [
-  { id: 'stripe', name: 'Stripe (Card)', subtitle: 'Visa, Mastercard, International Cards' },
+  { id: 'raast', name: 'Raast Instant (Free SBP)', subtitle: 'Zero-fee Bank-to-Bank QR & IBAN Instant Transfer', badge: 'FREE' },
+  { id: 'bank_transfer', name: 'Bank IBFT (Meezan / HBL / UBL)', subtitle: 'Direct IBFT Transfer + SadaPay / NayaPay', badge: 'FREE' },
+  { id: 'apple_pay', name: 'Apple Pay / Wallet Pay', subtitle: 'Safari Apple Pay & W3C Express Checkout' },
   { id: 'easypaisa', name: 'EasyPaisa', subtitle: 'Instant Mobile Wallet Checkout' },
   { id: 'jazzcash', name: 'JazzCash', subtitle: 'Mobile Account / MPIN Checkout' },
-  { id: 'bank_transfer', name: 'Bank Transfer (IBFT / RAAST)', subtitle: 'Meezan, HBL, UBL, Alfalah & All Pakistani Banks' },
+  { id: 'stripe', name: 'Stripe (Card / Global)', subtitle: 'Visa, Mastercard, International Cards' },
 ];

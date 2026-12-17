@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { SUBSCRIPTION_PLANS, type BillingCycle, type PaymentProvider, type PlanId } from '@shared/constants/plans';
-import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft } from 'lucide-react';
+import {
+  ZENTHROPIC_BANK_RAILS,
+  buildRaastQrPayload,
+  triggerApplePayOrWallet,
+  validatePaymentReference,
+} from '@shared/utils/payments';
+import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft, Smartphone, Landmark, Copy } from 'lucide-react';
 
 interface LicenseRenewalPortalProps {
   defaultOrgName?: string;
@@ -324,23 +330,103 @@ export function LicenseRenewalPortal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold mb-1">Payment Method</label>
-              <select value={paymentProvider} onChange={(e) => setPaymentProvider(e.target.value as PaymentProvider)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950">
+              <label className="block font-bold mb-1">Payment Method *</label>
+              <select value={paymentProvider} onChange={(e) => setPaymentProvider(e.target.value as PaymentProvider)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium">
+                <option value="raast">Raast Instant (Free SBP Bank-to-Bank)</option>
+                <option value="bank_transfer">Bank IBFT (Meezan / SadaPay / NayaPay — Free)</option>
+                <option value="apple_pay">Apple Pay / Express Wallet</option>
                 <option value="jazzcash">JazzCash</option>
                 <option value="easypaisa">EasyPaisa</option>
-                <option value="bank_transfer">Bank Transfer / Raast</option>
                 <option value="stripe">Card / Stripe</option>
               </select>
             </div>
             <div>
-              <label className="block font-bold mb-1">Transaction / Reference ID *</label>
-              <input required value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono" placeholder="TXN-987654" />
+              <label className="block font-bold mb-1">
+                {paymentProvider === 'apple_pay' ? 'Apple Pay Authorization' : 'Transaction / TID Reference *'}
+              </label>
+              {paymentProvider === 'apple_pay' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    void triggerApplePayOrWallet({
+                      label: `MartPOS ${planObj.name}`,
+                      amountPkr,
+                      orgName: orgName.trim() || 'MartPOS Store',
+                    }).then((res) => {
+                      if (res.success && res.transactionRef) {
+                        setPaymentRef(res.transactionRef);
+                      } else {
+                        setError(res.message);
+                      }
+                    });
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-700"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>{paymentRef.startsWith('APW-') ? `Authorized: ${paymentRef}` : 'Pay with Apple Pay / Wallet'}</span>
+                </button>
+              ) : (
+                <input
+                  required
+                  value={paymentRef}
+                  onChange={(e) => setPaymentRef(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs"
+                  placeholder="TXN-987654 or RAAST TID"
+                />
+              )}
             </div>
           </div>
+
+          {(paymentProvider === 'raast' || paymentProvider === 'bank_transfer') && (
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4" /> Free Zero-Fee Pakistani Bank &amp; Raast Details
+                </span>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                  0% Gateway Fee
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ZENTHROPIC_BANK_RAILS.map((rail) => (
+                  <div key={rail.iban} className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+                    <div className="font-bold text-[11px]">{rail.bankName}</div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400">Title: {rail.accountTitle}</div>
+                    <div className="flex items-center justify-between gap-1 font-mono text-[10px] bg-slate-100 dark:bg-slate-900 px-2 py-1 rounded">
+                      <span className="truncate">{rail.iban}</span>
+                      <button
+                        type="button"
+                        onClick={() => void navigator.clipboard?.writeText(rail.iban)}
+                        className="text-amber-600 hover:text-amber-500 shrink-0"
+                        title="Copy IBAN"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="text-[10px] text-slate-500">Raast ID: <strong className="font-mono">{rail.raastId}</strong></div>
+                  </div>
+                ))}
+              </div>
+              <div className="text-[10px] font-mono text-slate-600 dark:text-slate-400 break-all bg-white/70 dark:bg-slate-950/70 p-2 rounded border border-slate-200 dark:border-slate-800">
+                Raast EMVCo Payload: {buildRaastQrPayload(amountPkr, orgName || 'MARTPOS')}
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
             disabled={loading}
+            onClick={(e) => {
+              const refErr = validatePaymentReference(paymentProvider, paymentRef);
+              if (refErr) {
+                e.preventDefault();
+                setError(refErr);
+              } else if (paymentProvider === 'apple_pay' && !paymentRef) {
+                e.preventDefault();
+                setError('Please complete Apple Pay authorization first or choose Raast / Bank IBFT.');
+              }
+            }}
             className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}

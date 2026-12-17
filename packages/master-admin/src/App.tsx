@@ -27,6 +27,9 @@ import {
   ChevronRight,
   Database,
   Bell,
+  Megaphone,
+  Receipt,
+  PowerOff,
 } from 'lucide-react';
 import { MASTER_NAV_GROUPS, type SubModuleId } from './config/navigation';
 
@@ -245,6 +248,7 @@ export function App(): React.JSX.Element {
   const [selectedMart, setSelectedMart] = useState<MartRow | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [issuedKey, setIssuedKey] = useState<{ orgName: string; key: string } | null>(null);
+  const [broadcastText, setBroadcastText] = useState('');
 
   const isLight = theme === 'light';
   const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -606,6 +610,37 @@ export function App(): React.JSX.Element {
       mart.orgId,
     );
     await loadData();
+  };
+
+  const handleForceLogoutOrg = async (mart: MartRow): Promise<void> => {
+    const cfg = ENVS[env];
+    const sb = createClient(cfg.url, cfg.anon);
+    await sb.from('active_sessions').delete().eq('org_id', mart.orgId);
+    setMessage(`All active sessions cleared for ${mart.name}. Users will re-authenticate on next action.`);
+    await recordAudit('FORCE_LOGOUT_ORG', mart.name, 'Cleared all active_sessions', mart.orgId);
+    await loadData();
+  };
+
+  const handleDownloadInvoice = (mart: MartRow): void => {
+    const monthlyRate = PLAN_MONTHLY_PKR[mart.plan] ?? 0;
+    const planLabel = PLAN_PRICING.find((p) => p.id === mart.plan)?.name || mart.plan;
+    const invNo = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${mart.orgId.slice(0, 6).toUpperCase()}`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${invNo}</title><style>body{font-family:Segoe UI,Arial,sans-serif;padding:40px;color:#0f172a;max-width:720px;margin:auto}h1{margin:0;color:#d97706}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;font-size:13px}th{background:#f8fafc}</style></head><body><h1>Zenthropic Technologies</h1><p>Hyderabad, Sindh, Pakistan · zenthropic.noreply@gmail.com</p><hr><h2>Subscription Invoice: ${invNo}</h2><p><strong>Organization:</strong> ${mart.name}<br><strong>Owner Email:</strong> ${mart.ownerEmail}<br><strong>Date:</strong> ${new Date().toLocaleDateString()}<br><strong>Status:</strong> ${mart.status}</p><table><thead><tr><th>Product</th><th>Plan</th><th>Counters</th><th>Amount (PKR)</th></tr></thead><tbody><tr><td>${PRODUCT_LABELS[mart.productSlug] || mart.productSlug}</td><td>${planLabel}</td><td>${mart.maxCounters}</td><td>Rs. ${monthlyRate.toLocaleString()}</td></tr></tbody></table><p style="margin-top:24px;font-size:12px;color:#64748b">Free Payment Rails: SBP Raast ID 03123001579 · Meezan Bank IBAN PK42MEZN0002810108452190</p></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${invNo}_${mart.name.replace(/\s+/g, '_')}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePublishBroadcast = async (clear = false): Promise<void> => {
+    const text = clear ? '' : broadcastText.trim();
+    if (!clear && !text) return;
+    await recordAudit('GLOBAL_BROADCAST', 'All Organizations', clear ? '__CLEAR__' : text);
+    setMessage(clear ? 'Global broadcast cleared.' : `Broadcast published to all active MartPOS users: "${text}"`);
+    if (!clear) setBroadcastText('');
   };
 
   const handleProvisionCounter = async (e: React.FormEvent): Promise<void> => {
@@ -1061,6 +1096,36 @@ export function App(): React.JSX.Element {
             activeSub === 'bill_counters') && (
             <>
               <div className={`${cardCls} p-3.5 flex flex-wrap gap-2.5 items-center justify-between`}>
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-600">
+                  <Megaphone className="h-4 w-4 shrink-0" />
+                  <span>Global Broadcast Banner:</span>
+                </div>
+                <input
+                  type="text"
+                  value={broadcastText}
+                  onChange={(e) => setBroadcastText(e.target.value)}
+                  placeholder="Send live announcement to all logged-in MartPOS stores (e.g. Scheduled update tonight 11 PM)..."
+                  className={`flex-1 min-w-[240px] px-3 py-1.5 text-xs rounded-lg border ${isLight ? 'bg-white border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handlePublishBroadcast(false)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+                  >
+                    Broadcast Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePublishBroadcast(true)}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold ${isLight ? 'border-slate-300 hover:bg-slate-100' : 'border-slate-700 hover:bg-slate-800'}`}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div className={`${cardCls} p-3.5 flex flex-wrap gap-2.5 items-center justify-between`}>
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -1136,10 +1201,12 @@ export function App(): React.JSX.Element {
                           <td className="py-3 px-4 font-bold">
                             <span className={m.status === 'SUSPENDED' ? 'text-rose-600' : 'text-emerald-600'}>{m.status}</span>
                           </td>
-                          <td className="py-3 px-4 text-right space-x-1">
+                          <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
                             <button onClick={() => setSelectedMart(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Inspect"><Eye className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => handleDownloadInvoice(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Download PKR Invoice"><Receipt className="h-3.5 w-3.5 text-emerald-600" /></button>
                             <button onClick={() => void handleIssueKey(m)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-500 text-slate-950 text-[11px] font-bold"><KeyRound className="h-3.5 w-3.5" />Issue</button>
                             <button onClick={() => void handleExtendTrial(m, 7)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="+7 Days"><CalendarPlus className="h-3.5 w-3.5 text-amber-500" /></button>
+                            <button onClick={() => void handleForceLogoutOrg(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Force Logout Active Sessions"><PowerOff className="h-3.5 w-3.5 text-slate-600" /></button>
                             <button onClick={() => void handleSuspend(m)} className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-rose-200 text-rose-600 text-[11px] font-semibold" title="Suspend / Reactivate"><Ban className="h-3.5 w-3.5" /></button>
                           </td>
                         </tr>
