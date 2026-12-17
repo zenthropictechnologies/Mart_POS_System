@@ -5,28 +5,42 @@
  */
 
 export interface BankRailDetails {
+  id: 'meezan' | 'nayapay';
   bankName: string;
   accountTitle: string;
   maskedAccount: string;
   raastId: string;
+  nayapayId?: string;
+  staticQrPath?: string;
   branch: string;
 }
 
 export const ZENTHROPIC_BANK_RAILS: BankRailDetails[] = [
   {
+    id: 'meezan',
+    bankName: 'Meezan Bank (Raast QR)',
+    accountTitle: 'MUBEEN ILLAHI',
+    maskedAccount: 'A/C: 16030109621356',
+    raastId: '16030109621356',
+    staticQrPath: '/meezan-raast-qr.png',
+    branch: 'Meezan Bank Limited — SBP Raast',
+  },
+  {
+    id: 'nayapay',
     bankName: 'NayaPay / Raast Instant',
-    accountTitle: 'Mubeen Illahi',
-    maskedAccount: 'NayaPay •••••••1579',
+    accountTitle: 'MUBEEN ILLAHI',
+    maskedAccount: 'NayaPay ID: mubeenqazi707@nayapay',
     raastId: '03123001579',
-    branch: 'NayaPay Wallet / SBP Raast QR',
+    nayapayId: 'mubeenqazi707@nayapay',
+    branch: 'NayaPay •••••••1579 (Scan QR)',
   },
 ];
 
-/** Builds an EMVCo / SBP Raast-compatible QR payload string (encodes NayaPay Raast ID without exposing it in UI text) */
+/** Builds an EMVCo / SBP Raast-compatible QR payload string (encodes NayaPay Raast ID 03123001579 without exposing raw mobile number in UI) */
 export function buildRaastQrPayload(amountPkr: number, reference: string): string {
   const cleanRef = reference.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'MARTPOS';
   const amtStr = Math.max(0, Math.round(amountPkr)).toFixed(2);
-  const rail = ZENTHROPIC_BANK_RAILS[0]!;
+  const rail = ZENTHROPIC_BANK_RAILS[1]!;
   return [
     '000201',
     '010212',

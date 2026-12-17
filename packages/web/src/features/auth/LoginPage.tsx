@@ -844,26 +844,34 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                 <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4" /> Scan NayaPay / Raast QR (0% Fee)
+                      <Landmark className="w-4 h-4" /> Scan Meezan Bank or NayaPay Raast QR (0% Fee)
                     </span>
                     <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                      Instant
+                      Instant · PKR {activePlanPricePkr.toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex flex-col sm:flex-row items-center gap-4">
-                    {regQrDataUrl && (
-                      <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs shrink-0">
-                        <img src={regQrDataUrl} alt="NayaPay Raast QR" className="w-36 h-36 block" />
-                      </div>
-                    )}
-                    <div className="space-y-1.5 text-xs flex-1">
-                      <div className="font-bold">{ZENTHROPIC_BANK_RAILS[0]!.bankName}</div>
-                      <div>Account Title: <strong>{ZENTHROPIC_BANK_RAILS[0]!.accountTitle}</strong></div>
-                      <div>Account: <strong className="font-mono">{ZENTHROPIC_BANK_RAILS[0]!.maskedAccount}</strong></div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                        Scan with NayaPay, SadaPay, JazzCash, EasyPaisa, or any Banking App to pay <strong>PKR {activePlanPricePkr.toLocaleString()}</strong>.
-                      </p>
-                    </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {ZENTHROPIC_BANK_RAILS.map((rail) => {
+                      const imgSrc = rail.staticQrPath || regQrDataUrl;
+                      return (
+                        <div
+                          key={rail.id}
+                          className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col items-center text-center space-y-2"
+                        >
+                          <div className="text-xs font-black text-slate-900 dark:text-white">{rail.bankName}</div>
+                          {imgSrc && (
+                            <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs">
+                              <img src={imgSrc} alt={`${rail.bankName} QR`} className="w-32 h-32 object-contain block" />
+                            </div>
+                          )}
+                          <div className="space-y-0.5 text-[11px]">
+                            <div>Title: <strong>{rail.accountTitle}</strong></div>
+                            <div className="font-mono font-bold text-slate-700 dark:text-slate-300">{rail.maskedAccount}</div>
+                            <div className="text-[10px] text-slate-500">{rail.branch}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                   <div>
                     <label className={labelCls}>Transaction / TID Reference after QR Scan *</label>
