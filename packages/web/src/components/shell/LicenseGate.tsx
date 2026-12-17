@@ -5,6 +5,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ENV_CONFIG } from '@/config/env';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 import { activateEnterpriseLicense } from '@/lib/licenseVerifier';
+import { useLicensingStore } from '@/stores/licensingStore';
 import type { PlanId } from '@shared/constants/plans';
 
 interface LicenseCheckState {
@@ -66,6 +67,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
               localStorage.removeItem(`martpos_license_key_${currentUser.orgId}`);
             }
             window.dispatchEvent(new Event('martpos-settings-updated'));
+            void useLicensingStore.getState().loadStatus();
           } catch {
             // ignore
           }

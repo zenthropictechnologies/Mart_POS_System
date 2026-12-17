@@ -13,6 +13,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { showToast } from '@/components/ui/Toast';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
+import { useLicensingStore } from '@/stores/licensingStore';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { MartPosProductShowcase } from '@/features/landing/MartPosProductShowcase';
 import { UatGatekeeper } from '@/components/shell/UatGatekeeper';
@@ -51,6 +52,7 @@ export default function App(): React.JSX.Element {
   const { isAuthenticated, isInitializing, initAuth, currentUser, applyLivePermissions } = useAuthStore();
   const { loadSettings } = useSettingsStore();
   const { initTheme } = useThemeStore();
+  const { loadStatus: loadLicenseStatus } = useLicensingStore();
 
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.orgId) return;
@@ -61,14 +63,14 @@ export default function App(): React.JSX.Element {
       } else if (currentUser.role === 'admin') {
         void syncOrgSnapshotToCloud(orgId);
       }
-      await loadSettings();
+      await Promise.all([loadSettings(), loadLicenseStatus()]);
     };
     void syncOnBoot();
     const interval = setInterval(() => {
       void heartbeatOrgSession(orgId);
     }, 60_000);
     return () => clearInterval(interval);
-  }, [isAuthenticated, currentUser?.orgId, currentUser?.role, loadSettings]);
+  }, [isAuthenticated, currentUser?.orgId, currentUser?.role, loadSettings, loadLicenseStatus]);
 
   // Live permission sync for logged-in subusers (Realtime WebSocket + 8s polling fallback)
   useEffect(() => {
