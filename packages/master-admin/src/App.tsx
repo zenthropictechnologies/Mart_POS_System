@@ -494,16 +494,14 @@ export function App(): React.JSX.Element {
       // Fallback
     }
     const expiresIso = new Date(Date.now() + days * 86400000).toISOString();
-    const payloadB64 = btoa(
-      JSON.stringify({
-        orgId: mart.orgId,
-        plan: mart.plan,
-        maxCounters: mart.maxCounters,
-        machineCode: machine || undefined,
-        expiresAt: expiresIso,
-      }),
-    );
-    const key = `ZENT.${payloadB64}.SIGNED`;
+    const { signEnterpriseLicensePayload } = await import('../../../src/shared/utils/security');
+    const key = await signEnterpriseLicensePayload({
+      orgId: mart.orgId,
+      plan: mart.plan,
+      maxCounters: mart.maxCounters,
+      machineCode: machine || undefined,
+      expiresAt: expiresIso,
+    });
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
     await sb.from('subscriptions').upsert(

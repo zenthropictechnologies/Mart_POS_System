@@ -11,6 +11,7 @@ import { Card } from '@renderer/components/ui/Card';
 import { Modal } from '@renderer/components/ui/Modal';
 import { showToast } from '@renderer/components/ui/Toast';
 import { formatMoneyFromMinor } from '@shared/utils/format';
+import { escapeHtml } from '@shared/utils/security';
 import {
   Barcode as BarcodeIcon,
   Search,
@@ -368,14 +369,14 @@ export function BarcodeLabelsPage(): React.JSX.Element {
           .map(
             () => `
           <div class="sticker-page">
-            <div class="store-brand">${storeName}</div>
+            <div class="store-brand">${escapeHtml(storeName)}</div>
             <div class="item-info">
-              <div class="item-name">${displayName}</div>
+              <div class="item-name">${escapeHtml(displayName)}</div>
             </div>
             <div class="barcode-wrapper">${svgHtml}</div>
             <div class="price-row">
               <span class="price-label">Rs.</span>
-              <span class="price-value">${priceFormatted}</span>
+              <span class="price-value">${escapeHtml(priceFormatted)}</span>
             </div>
           </div>
         `,
@@ -464,14 +465,14 @@ export function BarcodeLabelsPage(): React.JSX.Element {
           .map(
             () => `
           <div class="sticker-page">
-            <div class="store-brand">${storeName}</div>
+            <div class="store-brand">${escapeHtml(storeName)}</div>
             <div class="item-info">
-              <div class="item-name">${displayName}</div>
+              <div class="item-name">${escapeHtml(displayName)}</div>
             </div>
             <div class="barcode-wrapper">${svg}</div>
             <div class="price-row">
               <span class="price-label">Rs.</span>
-              <span class="price-value">${price}</span>
+              <span class="price-value">${escapeHtml(price)}</span>
             </div>
           </div>
         `,

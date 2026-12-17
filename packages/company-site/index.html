@@ -434,6 +434,31 @@
               <label>Email Address *</label>
               <input id="c-email" type="email" class="form-input" placeholder="name@company.com" required />
             </div>
+            <div class="form-group">
+              <label>Phone Number *</label>
+              <div style="display:flex;gap:0.45rem;">
+                <select id="c-phone-code" class="form-input" style="width:125px;flex-shrink:0;">
+                  <option value="+92">PK (+92)</option>
+                  <option value="+971">AE (+971)</option>
+                  <option value="+966">SA (+966)</option>
+                  <option value="+44">GB (+44)</option>
+                  <option value="+1">US (+1)</option>
+                  <option value="+91">IN (+91)</option>
+                  <option value="+880">BD (+880)</option>
+                  <option value="+60">MY (+60)</option>
+                  <option value="+65">SG (+65)</option>
+                  <option value="+974">QA (+974)</option>
+                  <option value="+965">KW (+965)</option>
+                  <option value="+968">OM (+968)</option>
+                  <option value="+973">BH (+973)</option>
+                  <option value="+90">TR (+90)</option>
+                  <option value="+49">DE (+49)</option>
+                  <option value="+61">AU (+61)</option>
+                  <option value="+86">CN (+86)</option>
+                </select>
+                <input id="c-phone" type="tel" class="form-input" placeholder="3001234567" required oninput="this.value=this.value.replace(/[^\d\s-]/g,'')" />
+              </div>
+            </div>
             <div class="form-group" id="c-prod-group">
               <label>Product / Category</label>
               <select id="c-prod" class="form-input">
@@ -632,14 +657,52 @@
       document.getElementById('c-submit-btn').textContent = m === 'comp' ? 'Submit Complaint →' : 'Send Message →';
     }
 
+    function escSiteHtml(val) {
+      return String(val ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
     async function handleContact(e) {
       e.preventDefault();
       const st = document.getElementById('contact-status');
       const name = document.getElementById('c-name').value.trim();
       const org = document.getElementById('c-org').value.trim();
       const email = document.getElementById('c-email').value.trim().toLowerCase();
+      const phoneCode = document.getElementById('c-phone-code').value;
+      const phoneDigits = document.getElementById('c-phone').value.replace(/\D/g, '').replace(/^0+/, '');
       const cat = document.getElementById('c-prod').value;
       const desc = document.getElementById('c-desc').value.trim();
+
+      const rxName = /^[A-Za-z][A-Za-z\s.'-]{1,79}$/;
+      const rxOrg = /^[A-Za-z0-9][A-Za-z0-9\s&.,'()-]{1,79}$/;
+      const rxEmail = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+      const rxPhone = /^\d{7,12}$/;
+
+      if (!rxName.test(name)) {
+        st.style.color = '#dc2626';
+        st.textContent = 'Full Name must be 2-80 letters (spaces, dots, hyphens only).';
+        st.style.display = 'block';
+        return;
+      }
+      if (!rxOrg.test(org)) {
+        st.style.color = '#dc2626';
+        st.textContent = 'Organization Name must be 2-80 valid characters.';
+        st.style.display = 'block';
+        return;
+      }
+      if (!rxEmail.test(email)) {
+        st.style.color = '#dc2626';
+        st.textContent = 'Please enter a valid Email Address.';
+        st.style.display = 'block';
+        return;
+      }
+      if (!rxPhone.test(phoneDigits)) {
+        st.style.color = '#dc2626';
+        st.textContent = `Please enter a valid 7-12 digit phone number after ${phoneCode}.`;
+        st.style.display = 'block';
+        return;
+      }
+      const fullPhone = `${phoneCode}${phoneDigits}`;
+      st.style.color = '#059669';
 
       if (supportMode === 'comp') {
         try {
@@ -653,16 +716,16 @@
               reporter_role: 'website_visitor',
               category: cat,
               subject: `${cat} — ${org}`,
-              description: desc || 'Submitted via Zenthropic website',
+              description: `${desc || 'Submitted via Zenthropic website'} (Phone: ${fullPhone})`,
               status: 'OPEN'
             })
           });
-          st.textContent = `Your complaint has been successfully registered. Our team will contact you at ${email} within 24–48 hours.`;
+          st.textContent = `Your complaint has been successfully registered. Our team will contact you at ${email} (${fullPhone}) within 24–48 hours.`;
         } catch {
           st.textContent = 'Could not submit right now. Please email zenthropic.noreply@gmail.com.';
         }
       } else {
-        st.textContent = 'Thank you! Our Hyderabad team will contact you shortly.';
+        st.textContent = `Thank you! Our Hyderabad team will contact you shortly at ${email} (${fullPhone}).`;
       }
       st.style.display = 'block';
       e.target.reset();
@@ -671,7 +734,10 @@
     async function trackMainComplaints() {
       const email = document.getElementById('track-email').value.trim().toLowerCase();
       const box = document.getElementById('track-results');
-      if (!email) { box.textContent = 'Please enter your email address.'; return; }
+      if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+        box.textContent = 'Please enter a valid email address.';
+        return;
+      }
       box.textContent = 'Checking status...';
       try {
         const res = await fetch(`${SITE_SB_URL}/rest/v1/complaints?select=category,subject,status,created_at&reporter_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=10`, {
@@ -682,7 +748,7 @@
           box.textContent = 'No complaints found for this email.';
           return;
         }
-        box.innerHTML = rows.map(r => `<div style="padding:0.6rem;border:1px solid var(--border);border-radius:10px;margin-bottom:0.4rem;"><strong>${r.subject}</strong> <span style="float:right;font-weight:800;">${r.status}</span><div style="font-size:0.72rem;color:var(--muted);">${r.category} · ${new Date(r.created_at).toLocaleDateString()}</div></div>`).join('');
+        box.innerHTML = rows.map(r => `<div style="padding:0.6rem;border:1px solid var(--border);border-radius:10px;margin-bottom:0.4rem;"><strong>${escSiteHtml(r.subject)}</strong> <span style="float:right;font-weight:800;">${escSiteHtml(r.status)}</span><div style="font-size:0.72rem;color:var(--muted);">${escSiteHtml(r.category)} · ${new Date(r.created_at).toLocaleDateString()}</div></div>`).join('');
       } catch {
         box.textContent = 'Failed to fetch status.';
       }

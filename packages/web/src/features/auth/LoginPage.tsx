@@ -25,6 +25,11 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
+import {
+  COUNTRY_DIAL_CODES,
+  VALIDATION_REGEX,
+  validatePhoneWithCountry,
+} from '@shared/utils/security';
 
 interface LoginPageProps {
   onBack?: () => void;
@@ -52,6 +57,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [regFullName, setRegFullName] = useState('');
   const [regStoreName, setRegStoreName] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regPhoneCountry, setRegPhoneCountry] = useState('+92');
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
@@ -91,6 +97,18 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const handleSignIn = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     setError(null);
+    if (!VALIDATION_REGEX.orgName.test(orgName.trim())) {
+      setError('Organization Name must be 2–80 characters (letters, numbers, spaces, & . - only).');
+      return;
+    }
+    if (!VALIDATION_REGEX.usernameOrEmail.test(username.trim())) {
+      setError('Please enter a valid username (3–40 chars) or email address.');
+      return;
+    }
+    if (password.length < 4 || password.length > 64) {
+      setError('Password must be between 4 and 64 characters.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await loginWithRole({
@@ -109,10 +127,24 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
     }
   };
 
+  const fullRegPhone = regPhone.trim()
+    ? `${regPhoneCountry}${regPhone.replace(/\D/g, '').replace(/^0+/, '')}`
+    : '';
+
   const handleSendOtpAndContinue = async (): Promise<void> => {
     setError(null);
-    const target = otpChannel === 'email' ? regEmail : regPhone || regEmail;
-    if (!target.trim()) {
+    if (otpChannel === 'phone') {
+      const phoneCheck = validatePhoneWithCountry(regPhoneCountry, regPhone);
+      if (!phoneCheck.valid) {
+        setError(phoneCheck.error || 'Please enter a valid phone number.');
+        return;
+      }
+    } else if (!VALIDATION_REGEX.email.test(regEmail.trim())) {
+      setError('Please enter a valid work email address.');
+      return;
+    }
+    const target = otpChannel === 'email' ? regEmail.trim().toLowerCase() : fullRegPhone || regEmail.trim().toLowerCase();
+    if (!target) {
       setError('Please enter your email or phone number for verification.');
       return;
     }
@@ -130,9 +162,13 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const handleCompleteRegistration = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     setError(null);
+    if (!VALIDATION_REGEX.otp6.test(otpCode.trim())) {
+      setError('Please enter a valid 6-digit numeric OTP code.');
+      return;
+    }
     setLoading(true);
 
-    const target = otpChannel === 'email' ? regEmail : regPhone || regEmail;
+    const target = otpChannel === 'email' ? regEmail.trim().toLowerCase() : fullRegPhone || regEmail.trim().toLowerCase();
     const otpRes = await verifyOtp(target, otpCode);
     if (!otpRes.success) {
       setLoading(false);
@@ -144,7 +180,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       fullName: regFullName,
       storeName: regStoreName,
       email: regEmail,
-      phone: regPhone,
+      phone: fullRegPhone || undefined,
       password: regPassword,
       plan: selectedPlan,
       billingCycle,
@@ -381,22 +417,43 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                 </div>
               </div>
               <div>
-                <label className={labelCls}>Phone Number (for OTP)</label>
-                <div className="relative">
-                  <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    value={regPhone}
-                    onChange={(e) => setRegPhone(e.target.value)}
-                    placeholder="+92 3XX XXXXXXX"
-                    className={inputCls}
-                  />
+                <label className={labelCls}>Phone Number (for OTP) *</label>
+                <div className="flex gap-1.5">
+                  <select
+                    aria-label="Country code"
+                    value={regPhoneCountry}
+                    onChange={(e) => setRegPhoneCountry(e.target.value)}
+                    className={`w-[120px] shrink-0 px-2 py-2.5 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 ${
+                      isLight
+                        ? 'border-slate-300 bg-white text-slate-900'
+                        : 'border-slate-700 bg-slate-950 text-white'
+                    }`}
+                  >
+                    {COUNTRY_DIAL_CODES.map((c) => (
+                      <option key={c.iso} value={c.code}>
+                        {c.iso} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative flex-1">
+                    <Phone className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      required
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value.replace(/[^\d\s-]/g, ''))}
+                      placeholder={
+                        COUNTRY_DIAL_CODES.find((c) => c.code === regPhoneCountry)?.example || '3001234567'
+                      }
+                      className={inputCls}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
             <div>
-              <label className={labelCls}>Admin Password (min 6 characters)</label>
+              <label className={labelCls}>Admin Password (min 6 chars, letters + numbers)</label>
               <div className="relative">
                 <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -405,7 +462,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   minLength={6}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Create a strong password"
+                  placeholder="e.g. Store2026!"
                   className={inputCls}
                 />
               </div>
@@ -414,8 +471,25 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
             <button
               type="button"
               onClick={() => {
-                if (!regStoreName.trim() || !regFullName.trim() || !regEmail.trim() || regPassword.length < 6) {
-                  setError('Please fill Organization Name, Owner Name, Email, and a 6+ char password.');
+                if (!VALIDATION_REGEX.orgName.test(regStoreName.trim())) {
+                  setError('Organization Name must be 2–80 valid characters (letters, numbers, spaces, & . -).');
+                  return;
+                }
+                if (!VALIDATION_REGEX.fullName.test(regFullName.trim())) {
+                  setError('Owner Full Name must contain 2–80 letters (spaces, dots, hyphens allowed).');
+                  return;
+                }
+                if (!VALIDATION_REGEX.email.test(regEmail.trim())) {
+                  setError('Please enter a valid Work Email address (e.g. owner@company.com).');
+                  return;
+                }
+                const phoneRes = validatePhoneWithCountry(regPhoneCountry, regPhone);
+                if (!phoneRes.valid) {
+                  setError(phoneRes.error || 'Please enter a valid phone number.');
+                  return;
+                }
+                if (!VALIDATION_REGEX.strongPassword.test(regPassword)) {
+                  setError('Admin Password must be 6–64 characters and include at least 1 letter and 1 number.');
                   return;
                 }
                 setError(null);

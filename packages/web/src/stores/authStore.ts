@@ -6,6 +6,32 @@ import { create } from 'zustand';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { claimOrgSession, releaseOrgSession } from '@/lib/sessionLock';
 import { hydrateOrgSnapshotFromCloud } from '@/lib/martposWebAdapter';
+import { hashStaffPassword, verifyStaffPassword } from '@shared/utils/security';
+
+const LOGIN_ATTEMPT_TRACKER = new Map<string, { count: number; lockedUntil: number }>();
+
+function checkRateLimit(key: string): string | null {
+  const rec = LOGIN_ATTEMPT_TRACKER.get(key);
+  if (!rec) return null;
+  if (rec.lockedUntil > Date.now()) {
+    const secs = Math.ceil((rec.lockedUntil - Date.now()) / 1000);
+    return `Too many failed login attempts. Please wait ${secs}s before trying again.`;
+  }
+  return null;
+}
+
+function recordFailedAttempt(key: string): void {
+  const rec = LOGIN_ATTEMPT_TRACKER.get(key) ?? { count: 0, lockedUntil: 0 };
+  const nextCount = rec.count + 1;
+  LOGIN_ATTEMPT_TRACKER.set(key, {
+    count: nextCount,
+    lockedUntil: nextCount >= 5 ? Date.now() + 60_000 : 0,
+  });
+}
+
+function clearFailedAttempts(key: string): void {
+  LOGIN_ATTEMPT_TRACKER.delete(key);
+}
 import { ENV_CONFIG } from '@/config/env';
 import type { BillingCycle, PaymentProvider, PlanId } from '@shared/constants/plans';
 
@@ -513,6 +539,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return { success: false, error: 'Please enter both username and password.' };
     }
 
+    const rateKey = `${cleanOrg.toLowerCase()}::${cleanUser}`;
+    const rateErr = checkRateLimit(rateKey);
+    if (rateErr) {
+      return { success: false, error: rateErr };
+    }
+
     // 1. Check org-scoped staff accounts (local cache + live Supabase org_staff sync)
     const staff = getStoredStaff();
     let userInOrg = staff.find(
@@ -622,14 +654,40 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     if (userInOrg) {
-      if (!userInOrg.password || userInOrg.password !== password) {
+      const passOk = await verifyStaffPassword(password, userInOrg.password);
+      if (!passOk) {
+        recordFailedAttempt(rateKey);
         return { success: false, error: 'Incorrect password. Please try again.' };
       }
       if (userInOrg.role !== role) {
+        recordFailedAttempt(rateKey);
         return {
           success: false,
           error: `Role mismatch: this account is registered as "${userInOrg.role}", not "${role}". Please select the correct role.`,
         };
+      }
+      clearFailedAttempts(rateKey);
+
+      // Transparently upgrade legacy plaintext passcodes to PBKDF2-SHA256 hash
+      if (!userInOrg.password.startsWith('pbkdf2_sha256$')) {
+        try {
+          const hashed = await hashStaffPassword(password);
+          const allStaff = getStoredStaff().map((s) =>
+            s.orgId === userInOrg!.orgId && s.username.toLowerCase() === cleanUser
+              ? { ...s, password: hashed }
+              : s,
+          );
+          saveStoredStaff(allStaff);
+          if (sbLogin && isSupabaseConfigured) {
+            void sbLogin
+              .from('org_staff')
+              .update({ passcode: hashed, updated_at: new Date().toISOString() })
+              .eq('org_id', userInOrg.orgId)
+              .eq('username', cleanUser);
+          }
+        } catch {
+          // non-blocking
+        }
       }
       const latestModules = userInOrg.allowed_modules;
       const latestCounter = userInOrg.assigned_counter;

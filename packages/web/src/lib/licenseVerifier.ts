@@ -1,5 +1,6 @@
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import type { LicenseStatus } from '@shared/types/licensing';
+import { verifyEnterpriseLicenseSignature } from '@shared/utils/security';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -78,6 +79,34 @@ export async function activateEnterpriseLicense(
   }
 
   const { licenseKey, payload } = decoded;
+
+  // Cryptographic HMAC-SHA256 verification (IGRC-03); legacy .SIGNED/.LIC allowed only if verified on server subscriptions
+  const hasValidHmac = await verifyEnterpriseLicenseSignature(licenseKey);
+  if (!hasValidHmac) {
+    let verifiedOnServer = false;
+    const sbCheck = getSupabase();
+    if (sbCheck && isSupabaseConfigured && currentOrg?.orgId && UUID_REGEX.test(currentOrg.orgId)) {
+      try {
+        const { data: srvSub } = await sbCheck
+          .from('subscriptions')
+          .select('license_key, status')
+          .eq('org_id', currentOrg.orgId)
+          .maybeSingle();
+        if (srvSub?.license_key === licenseKey && srvSub?.status === 'active') {
+          verifiedOnServer = true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (!verifiedOnServer) {
+      return {
+        success: false,
+        error: 'Invalid or tampered license signature. Please request a valid HMAC-signed key from Zenthropic.',
+      };
+    }
+  }
+
   const expiresIso = payload.expiresAt || payload.exp;
   if (!expiresIso || Number.isNaN(new Date(expiresIso).getTime())) {
     return { success: false, error: 'License key does not contain a valid expiration date.' };

@@ -1,4 +1,5 @@
 import { showToast } from '@renderer/components/ui/Toast';
+import { escapeHtml } from '@shared/utils/security';
 
 export interface PrintReceiptOptions {
   title?: string;
@@ -21,7 +22,7 @@ export async function printReceiptElement(
   }
 
   const innerHtml = element.innerHTML;
-  const storeTitle = options?.title || 'MartPOS Receipt';
+  const storeTitle = escapeHtml(options?.title || 'MartPOS Receipt');
 
   const standaloneHtml = `
 <!DOCTYPE html>

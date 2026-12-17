@@ -1882,6 +1882,8 @@ export function initMartposWebAdapter(): MartposApi {
 
         // Sync with Role-Based Auth Store so staff can log in immediately without email verification
         try {
+          const { hashStaffPassword } = await import('@shared/utils/security');
+          const hashedPasscode = await hashStaffPassword(input.password);
           const curUserRaw = localStorage.getItem('martpos_user');
           const curUser = curUserRaw
             ? (JSON.parse(curUserRaw) as { orgId?: string; storeName?: string })
@@ -1894,7 +1896,7 @@ export function initMartposWebAdapter(): MartposApi {
             orgName: curUser.storeName || 'Organization',
             username: cleanUsername,
             fullName: newUser.full_name,
-            password: input.password,
+            password: hashedPasscode,
             role: newUser.role,
             assigned_counter: newUser.assigned_counter,
             createdAt: now,
@@ -1932,7 +1934,7 @@ export function initMartposWebAdapter(): MartposApi {
                     username: cleanUsername,
                     full_name: newUser.full_name,
                     role: newUser.role,
-                    passcode: input.password,
+                    passcode: hashedPasscode,
                     allowed_modules: newUser.allowed_modules ?? ['*'],
                     assigned_counter: newUser.assigned_counter ?? 'counter-1',
                     is_active: true,
@@ -2022,6 +2024,8 @@ export function initMartposWebAdapter(): MartposApi {
         const target = users.find((u) => u.id === input.userId);
         if (!target) return fail('User not found in this organization');
         try {
+          const { hashStaffPassword } = await import('@shared/utils/security');
+          const hashedNewPass = await hashStaffPassword(input.newPassword);
           const orgScope = getCurrentOrgScope();
           const curUserRaw = localStorage.getItem('martpos_user');
           const curUser = curUserRaw ? (JSON.parse(curUserRaw) as { orgId?: string; storeName?: string }) : {};
@@ -2033,7 +2037,7 @@ export function initMartposWebAdapter(): MartposApi {
               (s.orgId === curOrgId || String(s.orgName || '').toLowerCase() === String(curUser.storeName || '').toLowerCase()) &&
               String(s.username).toLowerCase() === target.username.toLowerCase()
             ) {
-              s.password = input.newPassword;
+              s.password = hashedNewPass;
             }
           }
           localStorage.setItem('martpos_org_staff_accounts', JSON.stringify(staffList));
@@ -2044,7 +2048,7 @@ export function initMartposWebAdapter(): MartposApi {
             if (uuidRegex.test(curOrgId)) {
               void sb
                 .from('org_staff')
-                .update({ passcode: input.newPassword, updated_at: new Date().toISOString() })
+                .update({ passcode: hashedNewPass, updated_at: new Date().toISOString() })
                 .eq('org_id', curOrgId)
                 .eq('username', target.username.toLowerCase());
             }

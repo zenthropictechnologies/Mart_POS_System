@@ -52,6 +52,7 @@ function countRecordsInDatabase(client: Database.Database): { tablesCount: numbe
 
     let totalRecords = 0;
     for (const row of tableRows) {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(row.name)) continue;
       try {
         const countRow = client.prepare(`SELECT COUNT(*) as count FROM "${row.name}"`).get() as { count: number };
         totalRecords += countRow?.count ?? 0;

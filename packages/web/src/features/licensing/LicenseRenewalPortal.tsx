@@ -93,17 +93,17 @@ export function LicenseRenewalPortal({
         }
       }
 
-      // Generate deterministic ZENT license token
-      const payloadObj = {
+      // Generate HMAC-SHA256 signed ZENT license token
+      const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
+      const licenseKey = await signEnterpriseLicensePayload({
+        orgId: resolvedOrgId || undefined,
         org: orgName.trim(),
         plan: targetPlan,
         maxCounters,
-        exp: expiresAt,
-        machine: machineCode.trim() || 'ANY',
+        expiresAt,
+        machineCode: machineCode.trim() || 'ANY',
         nonce: Date.now().toString(36).toUpperCase(),
-      };
-      const encoded = btoa(JSON.stringify(payloadObj)).replace(/=/g, '').slice(0, 24).toUpperCase();
-      const licenseKey = `ZENT-${targetPlan.toUpperCase().slice(0, 4)}-${encoded}`;
+      });
 
       let restoredCounts: { products: number; customers: number } | undefined;
 
