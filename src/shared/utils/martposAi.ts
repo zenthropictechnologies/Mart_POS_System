@@ -86,13 +86,44 @@ function isRomanUrduQuery(text: string): boolean {
   );
 }
 
+export interface AiStoreTelemetry {
+  todaySalesPkr: number;
+  todayCount: number;
+  monthSalesPkr: number;
+  monthCount: number;
+  monthProfitPkr: number;
+  monthExpensesPkr: number;
+  receivablesPkr: number;
+  payablesPkr: number;
+  monthReturnsPkr: number;
+}
+
 export function answerMartPosAiQuestion(
   question: string,
   report: AiInventoryReport,
   storeName: string,
+  telemetry?: AiStoreTelemetry,
 ): string {
   const q = question.toLowerCase();
   const ur = isRomanUrduQuery(q);
+
+  if (q.includes('sale') || q.includes('today') || q.includes('month') || q.includes('revenue') || q.includes('profit') || q.includes('expense')) {
+    const potentialProfit = report.totalRetailValuePkr - report.totalInventoryCostPkr;
+    if (telemetry) {
+      const netOperating = telemetry.monthProfitPkr - telemetry.monthExpensesPkr;
+      return ur
+        ? `${storeName} — Live Sales & Profit Briefing:\n• Aaj ki Sales: PKR ${telemetry.todaySalesPkr.toLocaleString()} (${telemetry.todayCount} invoices)\n• Is Mahine ki Sales: PKR ${telemetry.monthSalesPkr.toLocaleString()} (${telemetry.monthCount} invoices)\n• Gross Profit: PKR ${telemetry.monthProfitPkr.toLocaleString()}\n• Operating Expenses: PKR ${telemetry.monthExpensesPkr.toLocaleString()}\n• Net Operating Profit: PKR ${netOperating.toLocaleString()}\n• Stock Pool Profit Potential: PKR ${potentialProfit.toLocaleString()}`
+        : `${storeName} — Live Financial & Sales Copilot:\n• Today's Sales: PKR ${telemetry.todaySalesPkr.toLocaleString()} (${telemetry.todayCount} invoices)\n• This Month's Volume: PKR ${telemetry.monthSalesPkr.toLocaleString()} (${telemetry.monthCount} invoices)\n• Month Gross Profit: PKR ${telemetry.monthProfitPkr.toLocaleString()}\n• Operating Expenses: PKR ${telemetry.monthExpensesPkr.toLocaleString()}\n• Est. Net Operating Margin: PKR ${netOperating.toLocaleString()}\n• Inventory Retail Potential: PKR ${potentialProfit.toLocaleString()}`;
+    }
+  }
+
+  if (q.includes('khata') || q.includes('receivable') || q.includes('payable') || q.includes('supplier') || q.includes('udhar') || q.includes('return')) {
+    if (telemetry) {
+      return ur
+        ? `${storeName} — Khata & Payables Summary:\n• Customer Receivables (Lena): PKR ${telemetry.receivablesPkr.toLocaleString()}\n• Supplier Payables (Dena): PKR ${telemetry.payablesPkr.toLocaleString()}\n• Monthly Returns: PKR ${telemetry.monthReturnsPkr.toLocaleString()}\nTip: High customer receivables ko WhatsApp/SMS reminder se recover karein.`
+        : `${storeName} — Khata & Payables Briefing:\n• Customer Receivables: PKR ${telemetry.receivablesPkr.toLocaleString()}\n• Supplier Payables: PKR ${telemetry.payablesPkr.toLocaleString()}\n• Returns This Month: PKR ${telemetry.monthReturnsPkr.toLocaleString()}\nRecommendation: Prioritize collections on overdue Khata accounts to improve working cash flow.`;
+    }
+  }
 
   if (q.includes('low') || q.includes('reorder') || q.includes('khatam') || q.includes('kam')) {
     if (report.reorderSuggestions.length === 0) {
@@ -186,7 +217,69 @@ export function answerMartPosSalesAiQuestion(question: string): string {
       : 'Key MartPOS Enterprise Features:\n• High-speed Barcode POS with held bills, split tenders & returns\n• 50x25mm Thermal Barcode Label Generator & Print Queue\n• Traceable Inventory Ledger, Supplier POs & Low-Stock Alerts\n• Customer Credit (Khata) & Supplier Payables Tracking\n• 7 Financial & Tax Reports + AI Reorder Forecasting\n• Available on both Windows Desktop (.exe) and Cloud Web Portal';
   }
 
+  if (q.includes('suite') || q.includes('schooliq') || q.includes('hredge') || q.includes('warehouse') || q.includes('ledgerx') || q.includes('dineos') || q.includes('zenthropic') || q.includes('product')) {
+    return ur
+      ? 'Zenthropic Technologies Software Suite (6 Products):\n• MartPOS (LIVE): Multi-Counter Retail POS & Cloud Inventory\n• SchoolIQ: School/College ERP, Fee Challans & Attendance\n• HREdge: Biometric HR, Payroll & Tax Slips\n• WarehouseOS: Multi-Hub Logistics & Bin Tracking\n• LedgerX: Double-Entry Accounting & Tax Compliance\n• DineOS: Restaurant Kitchen Display & Table POS\nSab products Hyderabad, Sindh se engineered hain!'
+      : 'Zenthropic Enterprise Software Suite (6 Products):\n1. MartPOS (LIVE NOW) — Multi-Counter Retail POS & Cloud Inventory\n2. SchoolIQ — School & College ERP, Fee Challans & Exams\n3. HREdge — HR, Biometric Attendance & Automated Payroll\n4. WarehouseOS — Logistics WMS & Multi-Hub Stock Transfers\n5. LedgerX — Financial Accounting & Tax Ledger\n6. DineOS — Restaurant POS & Kitchen Display System';
+  }
+
+  if (q.includes('security') || q.includes('igrc') || q.includes('safe') || q.includes('backup') || q.includes('sync')) {
+    return ur
+      ? 'MartPOS Enterprise Security & Cloud Sync:\n• PBKDF2-SHA256 Salted Staff Passwords + Rate-Limited Login\n• HMAC-SHA256 Cryptographically Signed License Keys\n• Single-Device Session Lock (ek user ek waqt me ek hi jagah login)\n• Live Cloud Snapshot Sync + .db SQLite Offline Backup/Restore'
+      : 'MartPOS Enterprise Security Architecture:\n• PBKDF2-SHA256 Salted Staff Password Hashing + Login Brute-Force Lockout\n• HMAC-SHA256 Cryptographically Signed License Keys\n• Real-Time Single-Session Lock & Instant Subuser Permission Revocation\n• Integer Minor-Unit Financial Math (Zero Floating-Point Drift) + .db Backups';
+  }
+
   return ur
-    ? 'Assalam-o-Alaikum! Main MartPOS AI Assistant hoon (Zenthropic Technologies). Aap mujh se pooch sakte hain:\n• "Sab packages aur prices batao"\n• "3 counters ke liye kaun sa plan best hai?"\n• "Offline Desktop vs Cloud Web me kya farq hai?"\n• "Roles, counters aur features kaise kaam karte hain?"'
-    : 'Hello! I am the MartPOS AI Assistant by Zenthropic Technologies. Ask me anything about:\n• All MartPOS packages, counter limits & PKR pricing\n• Comparing 1-Counter, Growth (3-Counter), SuperMart (6-Counter) & Enterprise plans\n• Offline Desktop (.exe) vs Cloud Web Portal\n• Roles, barcode printing, Khata ledger, and reports';
+    ? 'Assalam-o-Alaikum! Main Zenthropic MartPOS AI Assistant hoon. Aap mujh se pooch sakte hain:\n• "Sab packages aur PKR prices batao"\n• "3 counters ke liye kaun sa plan best hai?"\n• "Offline Desktop vs Cloud Web me kya farq hai?"\n• "Zenthropic ke saare 6 products batao"\n• "Security, roles aur barcode printing kaise kaam karte hain?"'
+    : 'Hello! I am the Zenthropic MartPOS AI Copilot. Ask me anything about:\n• All 6 MartPOS packages, counter limits & PKR pricing\n• Comparing Single Counter, Growth (3-Counter), SuperMart (6-Counter) & Enterprise\n• Offline Desktop (.exe) vs Cloud Web Portal\n• Zenthropic Suite (MartPOS, SchoolIQ, HREdge, WarehouseOS, LedgerX, DineOS)\n• Security, roles, barcode printing, and Khata ledger';
+}
+
+export async function askMartPosCopilotAsync(
+  question: string,
+  report: AiInventoryReport,
+  storeName: string,
+  telemetry?: AiStoreTelemetry,
+  geminiApiKey?: string,
+): Promise<string> {
+  const localReply = answerMartPosAiQuestion(question, report, storeName, telemetry);
+  if (!geminiApiKey) return localReply;
+
+  try {
+    const contextSummary = {
+      storeName,
+      activeSkus: report.totalActiveSkus,
+      lowStockCount: report.lowStockCount,
+      inventoryCostPkr: report.totalInventoryCostPkr,
+      inventoryRetailPkr: report.totalRetailValuePkr,
+      topReorders: report.reorderSuggestions.slice(0, 5),
+      topSlowMovers: report.slowMovers.slice(0, 5),
+      telemetry,
+    };
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `You are MartPOS Enterprise AI Business Copilot for "${storeName}" (powered by Zenthropic Technologies, Pakistan). Answer concisely in the user's language (English or Roman Urdu) using ONLY these live store metrics (PKR):\n${JSON.stringify(contextSummary)}\n\nUser Question: ${question}`,
+                },
+              ],
+            },
+          ],
+        }),
+      },
+    );
+    if (!res.ok) return localReply;
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return text || localReply;
+  } catch {
+    return localReply;
+  }
 }

@@ -204,9 +204,11 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
         className={`w-full ${
           mode === 'register' && regStep === 'plan'
             ? 'max-w-4xl'
-            : mode === 'register'
-              ? 'max-w-xl'
-              : 'max-w-lg'
+            : mode === 'renew'
+              ? 'max-w-2xl'
+              : mode === 'register'
+                ? 'max-w-xl'
+                : 'max-w-lg'
         } rounded-2xl border p-6 sm:p-8 transition-all ${bgCard}`}
       >
         {/* Top bar */}

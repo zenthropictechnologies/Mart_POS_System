@@ -488,17 +488,17 @@ export function MartPosProductShowcase({ onProceedToLogin }: MartPosProductShowc
       {/* Floating MartPOS AI Assistant */}
       {isAiOpen ? (
         <div
-          className={`fixed bottom-5 right-5 z-50 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${
+          className={`fixed bottom-5 right-5 z-50 w-[390px] sm:w-[460px] max-w-[calc(100vw-2rem)] rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${
             isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-slate-100'
           }`}
-          style={{ height: '470px' }}
+          style={{ height: '560px', maxHeight: 'calc(100vh - 2.5rem)' }}
         >
           <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950">
             <div className="flex items-center gap-2">
               <Bot className="h-5 w-5" />
               <div>
-                <p className="text-xs font-black leading-tight">MartPOS AI Assistant</p>
-                <p className="text-[10px] font-semibold opacity-80">Trained on Packages, Counters &amp; Features</p>
+                <p className="text-sm font-black leading-tight">MartPOS AI Copilot</p>
+                <p className="text-[11px] font-semibold opacity-85">Packages, 6 Zenthropic Products, Security &amp; POS Guide</p>
               </div>
             </div>
             <button
@@ -511,11 +511,11 @@ export function MartPosProductShowcase({ onProceedToLogin }: MartPosProductShowc
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 text-xs">
             {aiMessages.map((m, idx) => (
               <div key={idx} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3 py-2 whitespace-pre-line leading-relaxed ${
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 whitespace-pre-line leading-relaxed ${
                     m.sender === 'user'
                       ? 'bg-amber-500 text-slate-950 font-semibold'
                       : isLight
@@ -530,12 +530,18 @@ export function MartPosProductShowcase({ onProceedToLogin }: MartPosProductShowc
           </div>
 
           <div className={`px-3 py-2 border-t flex flex-wrap gap-1.5 ${isLight ? 'border-slate-100 bg-slate-50' : 'border-slate-800 bg-slate-950/60'}`}>
-            {['Compare packages & prices', '3 counters plan?', 'Offline vs Web?'].map((chip) => (
+            {[
+              'Compare packages & prices',
+              '3 counters plan?',
+              'Offline vs Web?',
+              'All 6 Zenthropic products',
+              'Security & IGRC features',
+            ].map((chip) => (
               <button
                 key={chip}
                 type="button"
                 onClick={() => handleAiSend(chip)}
-                className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border transition ${
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition ${
                   isLight
                     ? 'bg-white border-slate-200 text-slate-700 hover:border-amber-400'
                     : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-500'

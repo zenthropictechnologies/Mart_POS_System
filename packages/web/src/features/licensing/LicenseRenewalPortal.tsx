@@ -281,10 +281,10 @@ export function LicenseRenewalPortal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold mb-1">Target Package *</label>
-              <select value={targetPlan} onChange={(e) => setTargetPlan(e.target.value as PlanId)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950">
+              <select value={targetPlan} onChange={(e) => setTargetPlan(e.target.value as PlanId)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium">
                 {SUBSCRIPTION_PLANS.filter((p) => p.id !== 'free_trial').map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.maxCounters ? `${p.maxCounters} Counter${p.maxCounters > 1 ? 's' : ''}` : '8+ Counters'})
@@ -293,15 +293,15 @@ export function LicenseRenewalPortal({
               </select>
             </div>
             <div>
-              <label className="block font-bold mb-1">Billing Cycle</label>
-              <select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as BillingCycle)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950">
+              <label className="block font-bold mb-1">Billing Cycle *</label>
+              <select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as BillingCycle)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium">
                 <option value="monthly">Monthly — PKR {planObj.monthlyPkr.toLocaleString()}</option>
                 <option value="yearly">Yearly — PKR {planObj.yearlyPkr.toLocaleString()}</option>
               </select>
             </div>
-            <div>
-              <label className="block font-bold mb-1">Machine Code (Optional)</label>
-              <input value={machineCode} onChange={(e) => setMachineCode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono" placeholder="PC-XXXX" />
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">Machine Code (Optional — leave blank for Web Cloud)</label>
+              <input value={machineCode} onChange={(e) => setMachineCode(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs" placeholder="e.g. PC-XXXX (for Desktop binding)" />
             </div>
           </div>
 
