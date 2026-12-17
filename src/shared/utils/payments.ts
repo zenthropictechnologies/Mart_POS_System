@@ -157,5 +157,73 @@ export function validatePaymentReference(provider: string, ref: string): string 
   if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) {
     return 'Please enter a valid Transaction / TID Reference (6–40 alphanumeric characters).';
   }
+  if (/^(.)\1+$/.test(clean) || /^(123456|000000|111111|test|fake|dummy)/i.test(clean)) {
+    return 'Invalid or placeholder Transaction ID detected. Please enter your real bank/wallet TID.';
+  }
   return null;
+}
+
+/** Standard Luhn checksum validation for Credit / Debit cards */
+export function validateCardLuhn(cardNumber: string): boolean {
+  const digits = cardNumber.replace(/\D/g, '');
+  if (!/^\d{13,16}$/.test(digits)) return false;
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = parseInt(digits[i]!, 10);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+/** Ensures MM/YY card expiry is valid and not in the past */
+export function validateCardExpiry(mmYy: string): boolean {
+  const m = mmYy.trim().match(/^(0[1-9]|1[0-2])\/(\d{2})$/);
+  if (!m) return false;
+  const month = parseInt(m[1]!, 10);
+  const year = 2000 + parseInt(m[2]!, 10);
+  const now = new Date();
+  const expDate = new Date(year, month, 0, 23, 59, 59);
+  return expDate.getTime() >= now.getTime();
+}
+
+export interface PaymentTransactionPayload {
+  tid: string;
+  provider: string;
+  expectedAmountPkr: number;
+  plan: string;
+  billingCycle: string;
+  autoRenew: boolean;
+  status: 'PENDING_VERIFICATION' | 'AUTO_AUTHORIZED' | 'VERIFIED' | 'UNDERPAID' | 'REJECTED';
+  paidAmountPkr?: number;
+  note?: string;
+}
+
+/** Checks Supabase audit_logs to block TID replay attacks across organizations */
+export async function checkDuplicatePaymentTid(
+  sb: { from: (table: string) => any } | null,
+  tid: string,
+): Promise<boolean> {
+  if (!sb || !tid.trim()) return false;
+  try {
+    const { data } = await sb
+      .from('audit_logs')
+      .select('id, details')
+      .in('action', ['PAYMENT_TRANSACTION', 'PAYMENT_VERIFIED'])
+      .ilike('details', `%${tid.trim()}%`)
+      .limit(5);
+    if (!Array.isArray(data) || data.length === 0) return false;
+    const cleanTid = tid.trim().toLowerCase();
+    return data.some((row: { details?: string }) => {
+      const d = String(row.details || '').toLowerCase();
+      return d.includes(`"tid":"${cleanTid}"`) || d.includes(`ref=${cleanTid}`);
+    });
+  } catch {
+    return false;
+  }
 }

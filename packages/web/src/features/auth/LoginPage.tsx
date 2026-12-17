@@ -40,7 +40,11 @@ import {
   buildRaastQrPayload,
   triggerApplePayOrWallet,
   validatePaymentReference,
+  validateCardLuhn,
+  validateCardExpiry,
+  checkDuplicatePaymentTid,
 } from '@shared/utils/payments';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 
 interface LoginPageProps {
   onBack?: () => void;
@@ -87,6 +91,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [cardHolder, setCardHolder] = useState('');
   const [walletMobile, setWalletMobile] = useState('');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [regAutoRenew, setRegAutoRenew] = useState(true);
 
   // OTP Verification
   const [otpChannel, setOtpChannel] = useState<'email' | 'phone'>('email');
@@ -218,6 +223,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       maxCounters: resolvedCounters,
       paymentProvider,
       paymentRef: regPaymentRef.trim() || undefined,
+      autoRenew: regAutoRenew,
     });
 
     setLoading(false);
@@ -979,6 +985,23 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                 </div>
               )}
 
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={regAutoRenew}
+                  onChange={(e) => setRegAutoRenew(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
+                />
+                <div>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">
+                    Enable Auto-Renewal on Expiry (Recommended)
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    You will receive a reminder notification <strong>3 days before expiry</strong>. Authorized payment methods renew automatically so your counters never stop.
+                  </p>
+                </div>
+              </label>
+
               <div className="flex items-center gap-3 pt-1">
                 <button
                   type="button"
@@ -991,51 +1014,64 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   type="button"
                   disabled={paymentProcessing || loading}
                   onClick={() => {
-                    setError(null);
-                    let finalRef = regPaymentRef.trim();
-                    if (paymentProvider === 'stripe') {
-                      const digits = cardNumber.replace(/\D/g, '');
-                      if (!/^\d{13,16}$/.test(digits)) {
-                        setError('Please enter a valid 13–16 digit card number.');
-                        return;
+                    void (async () => {
+                      setError(null);
+                      let finalRef = regPaymentRef.trim();
+                      if (paymentProvider === 'stripe') {
+                        const digits = cardNumber.replace(/\D/g, '');
+                        if (!validateCardLuhn(digits)) {
+                          setError('Invalid Card Number (Luhn check failed). Please verify your card digits.');
+                          return;
+                        }
+                        if (!validateCardExpiry(cardExpiry)) {
+                          setError('Card expiry must be a valid future date in MM/YY format.');
+                          return;
+                        }
+                        if (!/^\d{3,4}$/.test(cardCvc.trim())) {
+                          setError('Please enter a valid 3 or 4 digit CVC.');
+                          return;
+                        }
+                        if (!VALIDATION_REGEX.fullName.test((cardHolder || regFullName).trim())) {
+                          setError('Please enter the cardholder full name.');
+                          return;
+                        }
+                        finalRef = `CARD-${digits.slice(-4)}-${Date.now().toString(36).toUpperCase()}`;
+                        setRegPaymentRef(finalRef);
+                      } else if (paymentProvider === 'jazzcash' || paymentProvider === 'easypaisa') {
+                        if (!/^03\d{9}$/.test(walletMobile.replace(/\D/g, ''))) {
+                          setError('Please enter a valid 11-digit Pakistani mobile wallet number (03XXXXXXXXX).');
+                          return;
+                        }
+                        const refErr = validatePaymentReference(paymentProvider, finalRef);
+                        if (refErr) {
+                          setError(refErr);
+                          return;
+                        }
+                      } else {
+                        const refErr = validatePaymentReference(paymentProvider, finalRef);
+                        if (refErr) {
+                          setError(refErr);
+                          return;
+                        }
                       }
-                      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
-                        setError('Please enter a valid card expiry in MM/YY format.');
-                        return;
+
+                      setPaymentProcessing(true);
+                      const sb = getSupabase();
+                      if (sb && isSupabaseConfigured && paymentProvider !== 'stripe') {
+                        const isDuplicate = await checkDuplicatePaymentTid(sb, finalRef);
+                        if (isDuplicate) {
+                          setPaymentProcessing(false);
+                          setError('This Transaction / TID Reference has already been used. Please enter a unique TID from your receipt.');
+                          return;
+                        }
                       }
-                      if (!/^\d{3,4}$/.test(cardCvc.trim())) {
-                        setError('Please enter a valid 3 or 4 digit CVC.');
-                        return;
-                      }
-                      if (!VALIDATION_REGEX.fullName.test((cardHolder || regFullName).trim())) {
-                        setError('Please enter the cardholder full name.');
-                        return;
-                      }
-                      finalRef = `CARD-${digits.slice(-4)}-${Date.now().toString(36).toUpperCase()}`;
-                      setRegPaymentRef(finalRef);
-                    } else if (paymentProvider === 'jazzcash' || paymentProvider === 'easypaisa') {
-                      if (!/^03\d{9}$/.test(walletMobile.replace(/\D/g, ''))) {
-                        setError('Please enter a valid 11-digit Pakistani mobile wallet number (03XXXXXXXXX).');
-                        return;
-                      }
-                      const refErr = validatePaymentReference(paymentProvider, finalRef);
-                      if (refErr) {
-                        setError(refErr);
-                        return;
-                      }
-                    } else {
-                      const refErr = validatePaymentReference(paymentProvider, finalRef);
-                      if (refErr) {
-                        setError(refErr);
-                        return;
-                      }
-                    }
-                    setPaymentProcessing(true);
-                    setTimeout(() => {
-                      setPaymentProcessing(false);
-                      setRegPaymentVerified(true);
-                      void handleSendOtpAndContinue();
-                    }, 450);
+
+                      setTimeout(() => {
+                        setPaymentProcessing(false);
+                        setRegPaymentVerified(true);
+                        void handleSendOtpAndContinue();
+                      }, 400);
+                    })();
                   }}
                   className="flex-1 py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
                 >

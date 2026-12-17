@@ -7,6 +7,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { claimOrgSession, releaseOrgSession } from '@/lib/sessionLock';
 import { hydrateOrgSnapshotFromCloud } from '@/lib/martposWebAdapter';
 import { hashStaffPassword, verifyStaffPassword } from '@shared/utils/security';
+import { SUBSCRIPTION_PLANS } from '@shared/constants/plans';
 
 const LOGIN_ATTEMPT_TRACKER = new Map<string, { count: number; lockedUntil: number }>();
 
@@ -79,6 +80,7 @@ export interface RegisterOrgInput {
   maxCounters: number;
   paymentProvider: PaymentProvider;
   paymentRef?: string;
+  autoRenew?: boolean;
 }
 
 export interface RoleLoginInput {
@@ -502,13 +504,58 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     org_name: cleanStore,
                     actor: cleanEmail,
                     actor_role: 'admin',
-                    action: 'PAYMENT_VERIFIED',
-                    details: `Plan=${input.plan}, Cycle=${input.billingCycle}, Provider=${input.paymentProvider}, Ref=${input.paymentRef}`,
+                    action: 'PAYMENT_TRANSACTION',
+                    details: JSON.stringify({
+                      tid: input.paymentRef,
+                      provider: input.paymentProvider,
+                      expectedAmountPkr: (() => {
+                        const p = SUBSCRIPTION_PLANS.find((pl) => pl.id === input.plan);
+                        return p ? (input.billingCycle === 'yearly' ? p.yearlyPkr : p.monthlyPkr) : 0;
+                      })(),
+                      plan: input.plan,
+                      billingCycle: input.billingCycle,
+                      autoRenew: Boolean(input.autoRenew),
+                      status:
+                        input.paymentProvider === 'apple_pay' || input.paymentProvider === 'stripe'
+                          ? 'AUTO_AUTHORIZED'
+                          : 'PENDING_VERIFICATION',
+                    }),
+                    client_type: 'web',
+                  }),
+                ]
+              : []),
+            ...(isPaidPlan
+              ? [
+                  sb.from('audit_logs').insert({
+                    org_id: orgId,
+                    org_name: cleanStore,
+                    actor: cleanEmail,
+                    actor_role: 'admin',
+                    action: 'AUTO_RENEW_CONFIG',
+                    details: JSON.stringify({
+                      enabled: Boolean(input.autoRenew),
+                      provider: input.paymentProvider,
+                      plan: input.plan,
+                      billingCycle: input.billingCycle,
+                    }),
                     client_type: 'web',
                   }),
                 ]
               : []),
           ]);
+          try {
+            localStorage.setItem(
+              `martpos_autorenew_${orgId}`,
+              JSON.stringify({
+                enabled: Boolean(input.autoRenew),
+                provider: input.paymentProvider,
+                plan: input.plan,
+                billingCycle: input.billingCycle,
+              }),
+            );
+          } catch {
+            // ignore
+          }
         }
       } catch {
         // Continue cleanly

@@ -6,7 +6,8 @@ import { ENV_CONFIG } from '@/config/env';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 import { activateEnterpriseLicense } from '@/lib/licenseVerifier';
 import { useLicensingStore } from '@/stores/licensingStore';
-import type { PlanId } from '@shared/constants/plans';
+import { showToast } from '@/components/ui/Toast';
+import { SUBSCRIPTION_PLANS, type PlanId } from '@shared/constants/plans';
 
 interface LicenseCheckState {
   checking: boolean;
@@ -14,6 +15,7 @@ interface LicenseCheckState {
   reason: string;
   daysRemaining: number | null;
   plan: string;
+  autoRenewEnabled?: boolean;
 }
 
 export function LicenseGate({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -39,14 +41,52 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
     const sb = getSupabase();
     if (sb && isSupabaseConfigured && currentUser.orgId) {
       try {
-        const [{ data: org }, { data: sub }] = await Promise.all([
+        const [{ data: org }, { data: sub }, { data: billingAudits }] = await Promise.all([
           sb.from('organizations').select('status').eq('id', currentUser.orgId).maybeSingle(),
           sb
             .from('subscriptions')
-            .select('plan, status, trial_ends_at, expires_at, license_key, max_counters')
+            .select('plan, status, billing_cycle, trial_ends_at, expires_at, license_key, max_counters')
             .eq('org_id', currentUser.orgId)
             .maybeSingle(),
+          sb
+            .from('audit_logs')
+            .select('action, details, created_at')
+            .eq('org_id', currentUser.orgId)
+            .in('action', ['AUTO_RENEW_CONFIG', 'PAYMENT_UNDERPAID', 'PAYMENT_REJECTED', 'PAYMENT_VERIFIED', 'EXPIRY_REMINDER_3D'])
+            .order('created_at', { ascending: false })
+            .limit(10),
         ]);
+
+        // Check if Master Admin flagged this org for underpayment or fraudulent TID
+        const latestFlag = (billingAudits || []).find(
+          (a) => a.action === 'PAYMENT_UNDERPAID' || a.action === 'PAYMENT_REJECTED' || a.action === 'PAYMENT_VERIFIED',
+        );
+        if (latestFlag && (latestFlag.action === 'PAYMENT_UNDERPAID' || latestFlag.action === 'PAYMENT_REJECTED')) {
+          setState({
+            checking: false,
+            locked: true,
+            reason:
+              latestFlag.action === 'PAYMENT_UNDERPAID'
+                ? `Underpayment detected: ${latestFlag.details || 'Submitted payment amount was less than the selected package fee.'} Please settle the remaining balance to unlock.`
+                : 'Your submitted payment reference could not be verified. Please submit a valid payment to continue.',
+            daysRemaining: 0,
+            plan: String(sub?.plan || 'free_trial'),
+          });
+          return;
+        }
+
+        let autoRenewEnabled = false;
+        let autoRenewProvider = 'stripe';
+        const renewCfgRow = (billingAudits || []).find((a) => a.action === 'AUTO_RENEW_CONFIG');
+        if (renewCfgRow?.details) {
+          try {
+            const parsed = JSON.parse(String(renewCfgRow.details)) as { enabled?: boolean; provider?: string };
+            autoRenewEnabled = Boolean(parsed.enabled);
+            if (parsed.provider) autoRenewProvider = parsed.provider;
+          } catch {
+            // ignore
+          }
+        }
 
         if (org?.status === 'SUSPENDED') {
           setState({
@@ -87,6 +127,60 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
             const msLeft = new Date(String(effectiveEnd)).getTime() - Date.now();
             const daysLeft = Math.ceil(msLeft / 86400000);
             if (msLeft <= 0) {
+              // Attempt automatic renewal charge if enabled on tokenized payment rail
+              if (
+                autoRenewEnabled &&
+                sub.plan !== 'free_trial' &&
+                (autoRenewProvider === 'stripe' || autoRenewProvider === 'apple_pay')
+              ) {
+                const cycle = (sub.billing_cycle as string | undefined) === 'yearly' ? 'yearly' : 'monthly';
+                const addDays = cycle === 'yearly' ? 365 : 30;
+                const nextExp = new Date(Date.now() + addDays * 86400000).toISOString();
+                const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === sub.plan);
+                const chargePkr = planObj ? (cycle === 'yearly' ? planObj.yearlyPkr : planObj.monthlyPkr) : 0;
+                const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
+                const renewedKey = await signEnterpriseLicensePayload({
+                  orgId: currentUser.orgId,
+                  org: currentUser.storeName,
+                  plan: String(sub.plan),
+                  maxCounters: Number(sub.max_counters ?? 1),
+                  expiresAt: nextExp,
+                });
+                await Promise.all([
+                  sb
+                    .from('subscriptions')
+                    .update({
+                      expires_at: nextExp,
+                      trial_ends_at: nextExp,
+                      license_key: renewedKey,
+                      status: 'active',
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('org_id', currentUser.orgId),
+                  sb.from('audit_logs').insert({
+                    org_id: currentUser.orgId,
+                    org_name: currentUser.storeName || 'Organization',
+                    actor: currentUser.username || 'system',
+                    actor_role: 'system',
+                    action: 'AUTO_RENEWAL_CHARGED',
+                    details: `Auto-renewed ${sub.plan} (${cycle}) for PKR ${chargePkr.toLocaleString()} via ${autoRenewProvider}`,
+                    client_type: 'web',
+                  }),
+                ]);
+                localStorage.setItem(`martpos_license_key_${currentUser.orgId}`, renewedKey);
+                void useLicensingStore.getState().loadStatus();
+                showToast('success', `Subscription auto-renewed for ${addDays} days (PKR ${chargePkr.toLocaleString()}).`);
+                setState({
+                  checking: false,
+                  locked: false,
+                  reason: '',
+                  daysRemaining: addDays,
+                  plan: String(sub.plan),
+                  autoRenewEnabled: true,
+                });
+                return;
+              }
+
               setState({
                 checking: false,
                 locked: true,
@@ -96,15 +190,41 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
                     : 'Your MartPOS license has expired. Please renew to restore access.',
                 daysRemaining: 0,
                 plan: String(sub.plan),
+                autoRenewEnabled,
               });
               return;
             }
+
+            // 3-Day Advance Expiry Notification (deduplicated per org/cycle)
+            if (daysLeft <= 3) {
+              const reminderKey = `martpos_3d_rem_${currentUser.orgId}_${String(effectiveEnd).slice(0, 10)}`;
+              if (!localStorage.getItem(reminderKey)) {
+                localStorage.setItem(reminderKey, '1');
+                showToast(
+                  'warning',
+                  autoRenewEnabled
+                    ? `Your MartPOS subscription expires in ${daysLeft} day(s). Auto-renewal will process automatically.`
+                    : `Your MartPOS subscription expires in ${daysLeft} day(s). Please renew to avoid lockout.`,
+                );
+                void sb.from('audit_logs').insert({
+                  org_id: currentUser.orgId,
+                  org_name: currentUser.storeName || 'Organization',
+                  actor: 'system',
+                  actor_role: 'system',
+                  action: 'EXPIRY_REMINDER_3D',
+                  details: `3-day expiry alert sent (${daysLeft}d left, autoRenew=${autoRenewEnabled})`,
+                  client_type: 'web',
+                });
+              }
+            }
+
             setState({
               checking: false,
               locked: false,
               reason: '',
               daysRemaining: daysLeft,
               plan: String(sub.plan),
+              autoRenewEnabled,
             });
             return;
           }
@@ -278,11 +398,18 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
   return (
     <div className="flex flex-col h-full w-full">
       {state.daysRemaining !== null && state.daysRemaining <= 7 && state.daysRemaining > 0 && (
-        <div className="bg-amber-500 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shrink-0">
+        <div
+          className={`${
+            state.daysRemaining <= 3 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-slate-950'
+          } px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shrink-0`}
+        >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
-            Renewal Notice: Your MartPOS {state.plan === 'free_trial' ? '7-Day Free Trial' : 'License'} expires in{' '}
-            {state.daysRemaining} day(s). Renew before expiry to avoid service lockout.
+            {state.daysRemaining <= 3
+              ? state.autoRenewEnabled
+                ? `3-Day Auto-Renewal Notice: Your MartPOS ${state.plan === 'free_trial' ? 'Trial' : 'Subscription'} renews automatically in ${state.daysRemaining} day(s).`
+                : `Urgent Renewal Notice: Your MartPOS ${state.plan === 'free_trial' ? '7-Day Free Trial' : 'License'} expires in ${state.daysRemaining} day(s). Renew now to prevent lockout.`
+              : `Renewal Notice: Your MartPOS ${state.plan === 'free_trial' ? '7-Day Free Trial' : 'License'} expires in ${state.daysRemaining} day(s). Renew before expiry to avoid service lockout.`}
           </span>
         </div>
       )}

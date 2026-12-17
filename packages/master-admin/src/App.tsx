@@ -643,6 +643,36 @@ export function App(): React.JSX.Element {
     if (!clear) setBroadcastText('');
   };
 
+  const handlePaymentDecision = async (
+    orgId: string | undefined,
+    orgName: string,
+    tid: string,
+    expectedAmountPkr: number,
+    decision: 'PAYMENT_VERIFIED' | 'PAYMENT_UNDERPAID' | 'PAYMENT_REJECTED',
+  ): Promise<void> => {
+    const cfg = ENVS[env];
+    const sb = createClient(cfg.url, cfg.anon);
+    if (orgId) {
+      const nextStatus = decision === 'PAYMENT_VERIFIED' ? 'ACTIVE' : 'SUSPENDED';
+      await Promise.all([
+        sb.from('organizations').update({ status: nextStatus }).eq('id', orgId),
+        sb
+          .from('subscriptions')
+          .update({ status: decision === 'PAYMENT_VERIFIED' ? 'active' : 'cancelled' })
+          .eq('org_id', orgId),
+      ]);
+    }
+    const details =
+      decision === 'PAYMENT_VERIFIED'
+        ? `Approved TID=${tid} for PKR ${expectedAmountPkr.toLocaleString()}`
+        : decision === 'PAYMENT_UNDERPAID'
+          ? `TID=${tid} was underpaid (Expected PKR ${expectedAmountPkr.toLocaleString()}). Account suspended until balance paid.`
+          : `TID=${tid} rejected as invalid/fraudulent.`;
+    await recordAudit(decision, orgName, details, orgId);
+    setMessage(`${orgName}: ${details}`);
+    await loadData();
+  };
+
   const handleProvisionCounter = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (!provOrgId) return;
@@ -1215,6 +1245,127 @@ export function App(): React.JSX.Element {
                   </table>
                 </div>
               </div>
+
+              {/* Payment Verification & Underpayment Desk */}
+              {(() => {
+                const txRows = auditLogs
+                  .filter((a) => a.action === 'PAYMENT_TRANSACTION')
+                  .slice(0, 15)
+                  .map((a) => {
+                    let parsed: {
+                      tid?: string;
+                      provider?: string;
+                      expectedAmountPkr?: number;
+                      plan?: string;
+                      billingCycle?: string;
+                      autoRenew?: boolean;
+                      status?: string;
+                    } = {};
+                    try {
+                      parsed = JSON.parse(a.details) as typeof parsed;
+                    } catch {
+                      // ignore
+                    }
+                    const decisionRow = auditLogs.find(
+                      (d) =>
+                        (d.action === 'PAYMENT_VERIFIED' ||
+                          d.action === 'PAYMENT_UNDERPAID' ||
+                          d.action === 'PAYMENT_REJECTED') &&
+                        parsed.tid &&
+                        d.details.includes(parsed.tid),
+                    );
+                    return {
+                      audit: a,
+                      parsed,
+                      finalStatus: decisionRow ? decisionRow.action : parsed.status || 'PENDING_VERIFICATION',
+                    };
+                  });
+                if (txRows.length === 0) return null;
+                return (
+                  <div className={`${cardCls} overflow-hidden mt-4`}>
+                    <div className={`px-4 py-3 border-b ${isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-slate-950'} flex items-center justify-between`}>
+                      <span className="text-xs font-black uppercase">Payment &amp; TID Verification Desk ({txRows.length})</span>
+                      <span className="text-[11px] text-slate-500">Verify exact PKR received in NayaPay / Bank before approving</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className={`border-b ${isLight ? 'border-slate-200 bg-slate-50 text-slate-500' : 'border-slate-800 bg-slate-950 text-slate-400'} uppercase text-[11px] font-bold`}>
+                            <th className="py-2.5 px-4">Organization</th>
+                            <th className="py-2.5 px-4">Package</th>
+                            <th className="py-2.5 px-4">Expected PKR</th>
+                            <th className="py-2.5 px-4">Method &amp; TID</th>
+                            <th className="py-2.5 px-4">Status</th>
+                            <th className="py-2.5 px-4 text-right">Verify Payment</th>
+                          </tr>
+                        </thead>
+                        <tbody className={`divide-y ${isLight ? 'divide-slate-200' : 'divide-slate-800'}`}>
+                          {txRows.map(({ audit, parsed, finalStatus }) => {
+                            const matchedOrg = marts.find((m) => m.name.toLowerCase() === audit.orgName.toLowerCase());
+                            const tid = parsed.tid || 'N/A';
+                            const expPkr = Number(parsed.expectedAmountPkr || 0);
+                            return (
+                              <tr key={audit.id}>
+                                <td className="py-2.5 px-4 font-bold">
+                                  {audit.orgName}
+                                  <div className="text-[10px] font-normal text-slate-500">{new Date(audit.timestamp).toLocaleString()}</div>
+                                </td>
+                                <td className="py-2.5 px-4">
+                                  {parsed.plan || 'single'} ({parsed.billingCycle || 'monthly'})
+                                  {parsed.autoRenew && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 text-[10px] font-bold">
+                                      Auto-Renew
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-4 font-mono font-black">Rs. {expPkr.toLocaleString()}</td>
+                                <td className="py-2.5 px-4 font-mono">
+                                  <span className="uppercase text-[10px] font-bold text-amber-600 mr-1.5">{parsed.provider}</span>
+                                  {tid}
+                                </td>
+                                <td className="py-2.5 px-4">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    finalStatus === 'PAYMENT_VERIFIED' || finalStatus === 'AUTO_AUTHORIZED'
+                                      ? 'bg-emerald-500/15 text-emerald-700'
+                                      : finalStatus === 'PAYMENT_UNDERPAID' || finalStatus === 'PAYMENT_REJECTED'
+                                        ? 'bg-rose-500/15 text-rose-700'
+                                        : 'bg-amber-500/15 text-amber-700'
+                                  }`}>
+                                    {finalStatus}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePaymentDecision(matchedOrg?.orgId, audit.orgName, tid, expPkr, 'PAYMENT_VERIFIED')}
+                                    className="px-2 py-1 rounded bg-emerald-600 text-white font-bold text-[10px]"
+                                  >
+                                    Approve Full
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePaymentDecision(matchedOrg?.orgId, audit.orgName, tid, expPkr, 'PAYMENT_UNDERPAID')}
+                                    className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[10px]"
+                                  >
+                                    Underpaid (Suspend)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePaymentDecision(matchedOrg?.orgId, audit.orgName, tid, expPkr, 'PAYMENT_REJECTED')}
+                                    className="px-2 py-1 rounded bg-rose-600 text-white font-bold text-[10px]"
+                                  >
+                                    Reject
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 
