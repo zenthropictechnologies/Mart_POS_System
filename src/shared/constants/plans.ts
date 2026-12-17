@@ -140,5 +140,5 @@ export const PAYMENT_PROVIDERS: Array<{
   subtitle: string;
   badge?: string;
 }> = [
-  { id: 'stripe', name: 'Card & Apple Pay (Stripe)', subtitle: 'Visa, Mastercard, Apple Pay & Google Pay', badge: 'SECURE' },
+  { id: 'stripe', name: 'Card & Wallets (Safepay Pakistan)', subtitle: 'Meezan Bank Direct Payout · Visa, Mastercard, Apple Pay', badge: 'PK VERIFIED' },
 ];

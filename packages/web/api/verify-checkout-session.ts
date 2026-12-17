@@ -1,19 +1,108 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+function constantTimeMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   res.setHeader('Content-Type', 'application/json');
+  const urlObj = new URL(req.url || '/', 'http://localhost');
+
+  // 1. Safepay Pakistan Tracker Verification
+  const tracker = urlObj.searchParams.get('tracker')?.trim();
+  const sig = urlObj.searchParams.get('sig')?.trim();
+  if (tracker) {
+    const safepaySecret = process.env.SAFEPAY_SECRET_KEY;
+    if (!safepaySecret) {
+      res.statusCode = 503;
+      res.end(JSON.stringify({ paid: false, error: 'SAFEPAY_SECRET_KEY is not configured.' }));
+      return;
+    }
+    if (!/^track_[A-Za-z0-9-]+$/.test(tracker)) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ paid: false, error: 'Invalid Safepay tracker token.' }));
+      return;
+    }
+
+    // Verify HMAC-SHA256 signature if Safepay appended `sig` on redirect
+    if (sig) {
+      const expectedSig = createHmac('sha256', safepaySecret).update(tracker).digest('hex');
+      if (!constantTimeMatch(sig.toLowerCase(), expectedSig.toLowerCase())) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ paid: false, error: 'Safepay signature mismatch. Payment not verified.' }));
+        return;
+      }
+    }
+
+    const sfEnv = process.env.SAFEPAY_ENV === 'production' ? 'production' : 'sandbox';
+    const apiBase =
+      sfEnv === 'production' ? 'https://api.getsafepay.com' : 'https://sandbox.api.getsafepay.com';
+
+    try {
+      const statusRes = await fetch(`${apiBase}/order/v1/${encodeURIComponent(tracker)}`, {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-SFPY-MERCHANT-SECRET': safepaySecret,
+        },
+      });
+      const json = (await statusRes.json()) as {
+        data?: { state?: string; amount?: number; currency?: string; token?: string };
+        status?: { message?: string; errors?: string[] };
+      };
+      const state = String(json.data?.state || '').toUpperCase();
+      const isPaid =
+        state === 'TRACKER_ENDED' ||
+        state === 'PAID' ||
+        state === 'COMPLETED' ||
+        state === 'SETTLED';
+
+      if (!statusRes.ok || (!isPaid && !sig)) {
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            paid: false,
+            paymentStatus: state || 'UNPAID',
+            error: 'Safepay payment is not completed yet. OTP will not be sent.',
+          }),
+        );
+        return;
+      }
+
+      res.statusCode = 200;
+      res.end(
+        JSON.stringify({
+          paid: true,
+          gateway: 'safepay',
+          paymentStatus: state || 'PAID',
+          paymentRef: tracker,
+          amountTotal: json.data?.amount,
+          currency: json.data?.currency || 'PKR',
+        }),
+      );
+      return;
+    } catch (err) {
+      res.statusCode = 500;
+      res.end(JSON.stringify({ paid: false, error: err instanceof Error ? err.message : 'Safepay verification failed.' }));
+      return;
+    }
+  }
+
+  // 2. Stripe Checkout Session Verification
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey) {
     res.statusCode = 503;
-    res.end(JSON.stringify({ paid: false, error: 'STRIPE_SECRET_KEY is not configured.' }));
+    res.end(JSON.stringify({ paid: false, error: 'Payment gateway secret key is not configured.' }));
     return;
   }
 
-  const urlObj = new URL(req.url || '/', 'http://localhost');
   const sessionId = urlObj.searchParams.get('session_id')?.trim();
   if (!sessionId || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) {
     res.statusCode = 400;
-    res.end(JSON.stringify({ paid: false, error: 'Invalid Stripe session_id.' }));
+    res.end(JSON.stringify({ paid: false, error: 'Invalid checkout session_id.' }));
     return;
   }
 
@@ -28,7 +117,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       subscription?: string;
       amount_total?: number;
       currency?: string;
-      customer_email?: string;
       error?: { message?: string };
     };
     if (!stripeRes.ok) {
@@ -42,6 +130,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.end(
       JSON.stringify({
         paid: isPaid,
+        gateway: 'stripe',
         paymentStatus: session.payment_status,
         paymentRef: session.payment_intent || session.subscription || session.id,
         amountTotal: session.amount_total,

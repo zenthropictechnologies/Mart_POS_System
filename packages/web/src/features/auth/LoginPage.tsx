@@ -108,13 +108,15 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       : (activePlanObj.maxCounters ?? 1);
   const activePlanPricePkr = billingCycle === 'yearly' ? activePlanObj.yearlyPkr : activePlanObj.monthlyPkr;
 
-  // Handle return from real Stripe Hosted Checkout (?stripe_session_id=cs_...)
+  // Handle return from real Safepay / Stripe Hosted Checkout
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    const safepayTracker = params.get('safepay_tracker') || params.get('tracker');
+    const safepaySig = params.get('sig');
     const stripeSessionId = params.get('stripe_session_id');
     const stripeCancelled = params.get('stripe_cancelled');
-    if (!stripeSessionId && !stripeCancelled) return;
+    if (!safepayTracker && !stripeSessionId && !stripeCancelled) return;
 
     const savedRaw = sessionStorage.getItem('martpos_pending_reg');
     if (savedRaw) {
@@ -158,16 +160,21 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       return;
     }
 
-    if (stripeSessionId) {
+    if (safepayTracker || stripeSessionId) {
       setRegStep('payment');
       setPaymentProcessing(true);
-      void fetch(`/api/verify-checkout-session?session_id=${encodeURIComponent(stripeSessionId)}`)
+      const verifyUrl = safepayTracker
+        ? `/api/verify-checkout-session?tracker=${encodeURIComponent(safepayTracker)}${
+            safepaySig ? `&sig=${encodeURIComponent(safepaySig)}` : ''
+          }`
+        : `/api/verify-checkout-session?session_id=${encodeURIComponent(stripeSessionId!)}`;
+      void fetch(verifyUrl)
         .then(async (r) => {
           const data = (await r.json()) as { paid?: boolean; paymentRef?: string; error?: string };
           if (!r.ok || !data.paid) {
             throw new Error(data.error || 'Payment could not be verified with Stripe. OTP not sent.');
           }
-          setRegPaymentRef(data.paymentRef || stripeSessionId);
+          setRegPaymentRef(data.paymentRef || safepayTracker || stripeSessionId || '');
           setRegPaymentVerified(true);
           sessionStorage.removeItem('martpos_pending_reg');
           window.history.replaceState({}, '', window.location.pathname + '?login=1');
@@ -816,8 +823,8 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   <span className="font-semibold">{formatPlanPrice(activePlanPricePkr, currency)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Payment Method</span>
-                  <span className="font-semibold">Card / Apple Pay (Stripe)</span>
+                  <span className="text-slate-500">Payment Gateway</span>
+                  <span className="font-semibold">Safepay Pakistan (Meezan Payout)</span>
                 </div>
                 <div className={`pt-2 border-t flex justify-between text-sm font-black ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
                   <span>Total due today</span>
@@ -1011,8 +1018,8 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   <CreditCard className="h-4 w-4" />
                   <span>
                     {paymentProcessing
-                      ? 'Connecting to Stripe Checkout...'
-                      : `Pay ${formatPlanPrice(activePlanPricePkr, currency)} with Card / Apple Pay`}
+                      ? 'Connecting to Safepay Checkout...'
+                      : `Pay ${formatPlanPrice(activePlanPricePkr, currency)} via Safepay`}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
