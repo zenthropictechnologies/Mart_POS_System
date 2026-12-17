@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Sparkles, Send, AlertTriangle, Package, TrendingUp, Wallet, Download } from 'lucide-react';
+import { X, Sparkles, Send, AlertTriangle, Package, TrendingUp, Wallet, Download, ShoppingBag } from 'lucide-react';
 import {
   analyzeStoreInventoryML,
   askMartPosCopilotAsync,
@@ -7,6 +7,7 @@ import {
   type AiStoreTelemetry,
 } from '@shared/utils/martposAi';
 import { useAuthStore } from '@/stores/authStore';
+import { showToast } from '@/components/ui/Toast';
 
 interface AiInsightsModalProps {
   isOpen: boolean;
@@ -140,6 +141,28 @@ export function AiInsightsModal({ isOpen, onClose }: AiInsightsModalProps): Reac
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadReorderPo = (): void => {
+    if (!report || report.reorderSuggestions.length === 0) return;
+    const csvRows = [
+      ['Product / Variant', 'Current Stock', 'Reorder Level', 'Suggested Order Qty', 'Est Margin %'],
+      ...report.reorderSuggestions.map((r) => [
+        `"${r.name.replace(/"/g, '""')}"`,
+        String(r.currentStock),
+        String(r.reorderLevel),
+        String(r.suggestedOrderQty),
+        `${r.estimatedMarginPct}%`,
+      ]),
+    ];
+    const blob = new Blob([csvRows.map((row) => row.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `martpos_ai_reorder_po_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('success', `Generated Reorder PO sheet for ${report.reorderSuggestions.length} low-stock SKU(s).`);
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
       <div className="w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 text-slate-900 dark:text-slate-100 max-h-[92vh] flex flex-col">
@@ -180,14 +203,23 @@ export function AiInsightsModal({ isOpen, onClose }: AiInsightsModalProps): Reac
               {report.reorderSuggestions.length === 0 ? (
                 <p className="text-slate-600 dark:text-slate-400">All SKUs are well stocked.</p>
               ) : (
-                <ul className="space-y-1">
-                  {report.reorderSuggestions.slice(0, 2).map((r) => (
-                    <li key={r.name} className="flex justify-between">
-                      <span className="truncate pr-2">{r.name}</span>
-                      <span className="font-mono font-bold">+{r.suggestedOrderQty}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-1.5">
+                  <ul className="space-y-1">
+                    {report.reorderSuggestions.slice(0, 2).map((r) => (
+                      <li key={r.name} className="flex justify-between">
+                        <span className="truncate pr-2">{r.name}</span>
+                        <span className="font-mono font-bold">+{r.suggestedOrderQty}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={handleDownloadReorderPo}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline"
+                  >
+                    <ShoppingBag className="w-3 h-3" /> Export Draft PO (.csv)
+                  </button>
+                </div>
               )}
             </div>
             <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950">

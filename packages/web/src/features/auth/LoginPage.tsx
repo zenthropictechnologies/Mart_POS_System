@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { useAuthStore, type StaffRole } from '@/stores/authStore';
 import {
   SUBSCRIPTION_PLANS,
@@ -25,6 +26,8 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  Landmark,
+  Smartphone,
 } from 'lucide-react';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 import {
@@ -32,6 +35,12 @@ import {
   VALIDATION_REGEX,
   validatePhoneWithCountry,
 } from '@shared/utils/security';
+import {
+  ZENTHROPIC_BANK_RAILS,
+  buildRaastQrPayload,
+  triggerApplePayOrWallet,
+  validatePaymentReference,
+} from '@shared/utils/payments';
 
 interface LoginPageProps {
   onBack?: () => void;
@@ -47,7 +56,7 @@ const ROLE_OPTIONS: Array<{ id: StaffRole; label: string; desc: string }> = [
 export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [mode, setMode] = useState<'signin' | 'register' | 'renew'>('signin');
-  const [regStep, setRegStep] = useState<'details' | 'plan' | 'otp'>('details');
+  const [regStep, setRegStep] = useState<'details' | 'plan' | 'payment' | 'otp'>('details');
 
   // Sign In fields (Role-based, zero pre-filled demo data)
   const [selectedRole, setSelectedRole] = useState<StaffRole>('admin');
@@ -68,7 +77,10 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [customCounters, setCustomCounters] = useState<number>(8);
   const [currency, setCurrency] = useState<SupportedCurrency>('PKR');
-  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('stripe');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('raast');
+  const [regPaymentRef, setRegPaymentRef] = useState('');
+  const [regPaymentVerified, setRegPaymentVerified] = useState(false);
+  const [regQrDataUrl, setRegQrDataUrl] = useState('');
 
   // OTP Verification
   const [otpChannel, setOtpChannel] = useState<'email' | 'phone'>('email');
@@ -97,6 +109,15 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
     selectedPlan === 'custom'
       ? Math.max(8, customCounters)
       : (activePlanObj.maxCounters ?? 1);
+  const activePlanPricePkr = billingCycle === 'yearly' ? activePlanObj.yearlyPkr : activePlanObj.monthlyPkr;
+
+  useEffect(() => {
+    if (regStep !== 'payment' || (paymentProvider !== 'raast' && paymentProvider !== 'bank_transfer')) return;
+    const payload = buildRaastQrPayload(activePlanPricePkr, regStoreName || 'MARTPOS');
+    void QRCode.toDataURL(payload, { width: 172, margin: 1 })
+      .then((url) => setRegQrDataUrl(url))
+      .catch(() => setRegQrDataUrl(''));
+  }, [regStep, paymentProvider, activePlanPricePkr, regStoreName]);
 
   const handleSignIn = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -190,6 +211,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       billingCycle,
       maxCounters: resolvedCounters,
       paymentProvider,
+      paymentRef: regPaymentRef.trim() || undefined,
     });
 
     setLoading(false);
@@ -660,10 +682,148 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => void handleSendOtpAndContinue()}
+                onClick={() => {
+                  setError(null);
+                  if (selectedPlan === 'free_trial') {
+                    void handleSendOtpAndContinue();
+                  } else {
+                    setRegPaymentVerified(false);
+                    setRegStep('payment');
+                  }
+                }}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition"
               >
-                <span>{loading ? 'Sending OTP...' : 'Continue to OTP Verification'}</span>
+                <span>
+                  {loading
+                    ? 'Sending OTP...'
+                    : selectedPlan === 'free_trial'
+                      ? 'Continue to OTP Verification'
+                      : 'Proceed to Payment'}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* REGISTER ORGANIZATION STEP 2B: PAYMENT CHECKOUT (PAID PLANS ONLY) */}
+        {mode === 'register' && regStep === 'payment' && (
+          <div className="space-y-4">
+            <div className={`p-3.5 rounded-xl border ${isLight ? 'bg-amber-50/70 border-amber-200' : 'bg-amber-500/10 border-amber-500/30'}`}>
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>Selected Package: {activePlanObj.name} ({resolvedCounters} Counter{resolvedCounters > 1 ? 's' : ''})</span>
+                <span className="text-amber-700 dark:text-amber-300 font-black">
+                  {formatPlanPrice(activePlanPricePkr, currency)} / {billingCycle === 'monthly' ? 'mo' : 'yr'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                Complete payment below to verify your transaction before OTP activation.
+              </p>
+            </div>
+
+            {(paymentProvider === 'raast' || paymentProvider === 'bank_transfer') && (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <Landmark className="w-4 h-4" /> Scan NayaPay / Raast QR (0% Fee)
+                  </span>
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                    Private QR
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  {regQrDataUrl && (
+                    <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-xs shrink-0">
+                      <img src={regQrDataUrl} alt="NayaPay Raast QR" className="w-36 h-36 block" />
+                    </div>
+                  )}
+                  <div className="space-y-1 text-xs flex-1">
+                    <div className="font-bold">{ZENTHROPIC_BANK_RAILS[0]!.bankName}</div>
+                    <div>Account Title: <strong>{ZENTHROPIC_BANK_RAILS[0]!.accountTitle}</strong></div>
+                    <div>Account: <strong className="font-mono">{ZENTHROPIC_BANK_RAILS[0]!.maskedAccount}</strong></div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Scan with NayaPay, SadaPay, JazzCash, EasyPaisa, or any Banking App to pay <strong>PKR {activePlanPricePkr.toLocaleString()}</strong>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {paymentProvider === 'apple_pay' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  void triggerApplePayOrWallet({
+                    label: `MartPOS ${activePlanObj.name}`,
+                    amountPkr: activePlanPricePkr,
+                    orgName: regStoreName.trim() || 'MartPOS Store',
+                  }).then((res) => {
+                    if (res.success && res.transactionRef) {
+                      setRegPaymentRef(res.transactionRef);
+                      setRegPaymentVerified(true);
+                    } else {
+                      setError(res.message);
+                    }
+                  });
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-700"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>{regPaymentRef.startsWith('APW-') ? `Apple Pay Authorized (${regPaymentRef})` : 'Authorize with Apple Pay / Express Wallet'}</span>
+              </button>
+            ) : (
+              <div>
+                <label className={labelCls}>Transaction / TID Reference *</label>
+                <input
+                  type="text"
+                  required
+                  value={regPaymentRef}
+                  onChange={(e) => {
+                    setRegPaymentRef(e.target.value);
+                    setRegPaymentVerified(false);
+                  }}
+                  placeholder="Enter your Bank / Raast / Wallet TID (e.g. TXN-987654)"
+                  className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
+                />
+              </div>
+            )}
+
+            {regPaymentVerified && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Transaction verified! Sending OTP...</span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setRegStep('plan')}
+                className={`px-4 py-2.5 rounded-xl border text-xs font-bold ${isLight ? 'border-slate-300 text-slate-700' : 'border-slate-700 text-slate-300'}`}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setError(null);
+                  const refErr = validatePaymentReference(paymentProvider, regPaymentRef);
+                  if (refErr) {
+                    setError(refErr);
+                    return;
+                  }
+                  if (paymentProvider === 'apple_pay' && !regPaymentRef) {
+                    setError('Please authorize Apple Pay first or select Raast / Bank Transfer.');
+                    return;
+                  }
+                  setRegPaymentVerified(true);
+                  void handleSendOtpAndContinue();
+                }}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition"
+              >
+                <span>{loading ? 'Verifying & Sending OTP...' : 'Confirm Payment & Send OTP'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>

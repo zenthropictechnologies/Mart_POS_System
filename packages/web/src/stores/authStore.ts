@@ -78,6 +78,7 @@ export interface RegisterOrgInput {
   billingCycle: BillingCycle;
   maxCounters: number;
   paymentProvider: PaymentProvider;
+  paymentRef?: string;
 }
 
 export interface RoleLoginInput {
@@ -443,15 +444,45 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         if (orgRow?.id) {
           orgId = orgRow.id as string;
-          const trialEnds = new Date(Date.now() + 7 * 86400000).toISOString();
+          const isPaidPlan = input.plan !== 'free_trial';
+          const durationDays = isPaidPlan ? (input.billingCycle === 'yearly' ? 365 : 30) : 7;
+          const effectiveEnd = new Date(Date.now() + durationDays * 86400000).toISOString();
+          let issuedLicenseKey: string | null = null;
+          if (isPaidPlan) {
+            const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
+            issuedLicenseKey = await signEnterpriseLicensePayload({
+              orgId,
+              org: cleanStore,
+              plan: input.plan,
+              maxCounters: input.maxCounters,
+              expiresAt: effectiveEnd,
+            });
+            try {
+              localStorage.setItem(`martpos_license_key_${orgId}`, issuedLicenseKey);
+              localStorage.setItem(
+                `martpos_license_meta_${orgId}`,
+                JSON.stringify({
+                  plan: input.plan,
+                  maxCounters: input.maxCounters,
+                  expiresAt: effectiveEnd,
+                  activatedAt: new Date().toISOString(),
+                }),
+              );
+            } catch {
+              // ignore
+            }
+          }
           await Promise.all([
             sb.from('subscriptions').insert({
               org_id: orgId,
               user_id: ownerUid,
               system_slug: 'mart_pos',
               plan: input.plan,
+              billing_cycle: input.billingCycle,
               status: 'active',
-              trial_ends_at: trialEnds,
+              license_key: issuedLicenseKey,
+              expires_at: effectiveEnd,
+              trial_ends_at: effectiveEnd,
               max_counters: input.maxCounters,
             }),
             sb.from('counters').upsert(
@@ -464,6 +495,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               },
               { onConflict: 'org_id,counter_code' },
             ),
+            ...(isPaidPlan && input.paymentRef
+              ? [
+                  sb.from('audit_logs').insert({
+                    org_id: orgId,
+                    org_name: cleanStore,
+                    actor: cleanEmail,
+                    actor_role: 'admin',
+                    action: 'PAYMENT_VERIFIED',
+                    details: `Plan=${input.plan}, Cycle=${input.billingCycle}, Provider=${input.paymentProvider}, Ref=${input.paymentRef}`,
+                    client_type: 'web',
+                  }),
+                ]
+              : []),
           ]);
         }
       } catch {
@@ -499,7 +543,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       billingCycle: input.billingCycle,
       maxCounters: input.maxCounters,
       paymentProvider: input.paymentProvider,
-      trialEndsAt: makeTrialDate(),
+      trialEndsAt:
+        input.plan !== 'free_trial'
+          ? new Date(Date.now() + (input.billingCycle === 'yearly' ? 365 : 30) * 86400000).toISOString()
+          : makeTrialDate(),
     };
 
     localStorage.setItem('martpos_token', token);

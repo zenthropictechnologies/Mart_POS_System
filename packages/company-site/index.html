@@ -810,6 +810,11 @@
           ? 'Zenthropic Suite me 6 enterprise products hain: <strong>MartPOS (LIVE)</strong>, <strong>SchoolIQ</strong> (Education ERP), <strong>HREdge</strong> (HR & Payroll), <strong>WarehouseOS</strong> (Logistics WMS), <strong>LedgerX</strong> (Accounting), aur <strong>DineOS</strong> (Restaurant POS).'
           : 'The <strong>Zenthropic Enterprise Suite</strong> includes 6 products built on a unified multi-tenant architecture:<br>1. <strong>MartPOS (LIVE):</strong> Retail & Mart POS + Cloud Inventory<br>2. <strong>SchoolIQ:</strong> School & College ERP<br>3. <strong>HREdge:</strong> HR, Attendance & Payroll<br>4. <strong>WarehouseOS:</strong> Logistics & Batch WMS<br>5. <strong>LedgerX:</strong> Double-Entry Accounting & Tax<br>6. <strong>DineOS:</strong> Restaurant POS & KDS';
       }
+      if (t.includes('pay') || t.includes('raast') || t.includes('nayapay') || t.includes('apple') || t.includes('bank') || t.includes('security') || t.includes('igrc')) {
+        return ur
+          ? '<strong>Payments &amp; Enterprise Security:</strong><br>• <strong>Free Bank Rails:</strong> SBP Raast QR aur NayaPay (0% fee) + JazzCash, EasyPaisa, Apple Pay aur Stripe.<br>• <strong>Security:</strong> PBKDF2-SHA256 salted passwords, HMAC-SHA256 signed license keys, single-device session lock, aur org-bound backups.'
+          : '<strong>Payments &amp; IGRC Security:</strong><br>• <strong>Zero-Fee Payments:</strong> SBP Raast Instant QR &amp; NayaPay (0% fee), plus Apple Pay, JazzCash, EasyPaisa &amp; Stripe.<br>• <strong>Enterprise Security:</strong> PBKDF2-SHA256 salted password hashing, HMAC-SHA256 signed licenses, single-session device lock, and org-bound backup restore.';
+      }
       if (t.includes('contact') || t.includes('support') || t.includes('complain') || t.includes('email')) {
         return ur
           ? 'Support ya complaint ke liye app ke andar <strong>Support</strong> button use karein ya <strong>zenthropic.noreply@gmail.com</strong> par email bhejein — hamari team 24 se 48 ghante me contact karegi.'
@@ -847,7 +852,8 @@
         <button type="button" onclick="askQuickAi('How does the 7-day free trial work?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">7-Day Free Trial</button>
         <button type="button" onclick="askQuickAi('How does Offline Desktop mode work?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Offline Mode</button>
         <button type="button" onclick="askQuickAi('What products are in Zenthropic Suite?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">All 6 Products</button>
-        <button type="button" onclick="askQuickAi('Who is the founder of Zenthropic?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Founder & Team</button>
+        <button type="button" onclick="askQuickAi('How do Raast, Apple Pay & IGRC Security work?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Payments &amp; Security</button>
+        <button type="button" onclick="askQuickAi('Who is the founder of Zenthropic?')" style="font-size:0.72rem;padding:0.35rem 0.6rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-weight:600;">Founder &amp; Team</button>
       </div>
     </div>
     <form class="ai-form" onsubmit="handleAiSubmit(event)">
