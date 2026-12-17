@@ -140,10 +140,5 @@ export const PAYMENT_PROVIDERS: Array<{
   subtitle: string;
   badge?: string;
 }> = [
-  { id: 'raast', name: 'Raast Instant (Free SBP)', subtitle: 'Zero-fee Bank-to-Bank QR & IBAN Instant Transfer', badge: 'FREE' },
-  { id: 'bank_transfer', name: 'Bank IBFT (Meezan / HBL / UBL)', subtitle: 'Direct IBFT Transfer + SadaPay / NayaPay', badge: 'FREE' },
-  { id: 'apple_pay', name: 'Apple Pay / Wallet Pay', subtitle: 'Safari Apple Pay & W3C Express Checkout' },
-  { id: 'easypaisa', name: 'EasyPaisa', subtitle: 'Instant Mobile Wallet Checkout' },
-  { id: 'jazzcash', name: 'JazzCash', subtitle: 'Mobile Account / MPIN Checkout' },
-  { id: 'stripe', name: 'Stripe (Card / Global)', subtitle: 'Visa, Mastercard, International Cards' },
+  { id: 'stripe', name: 'Card & Apple Pay (Stripe)', subtitle: 'Visa, Mastercard, Apple Pay & Google Pay', badge: 'SECURE' },
 ];

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { useAuthStore, type StaffRole } from '@/stores/authStore';
 import {
   SUBSCRIPTION_PLANS,
@@ -26,8 +25,6 @@ import {
   KeyRound,
   Eye,
   EyeOff,
-  Landmark,
-  Smartphone,
 } from 'lucide-react';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 import {
@@ -35,16 +32,7 @@ import {
   VALIDATION_REGEX,
   validatePhoneWithCountry,
 } from '@shared/utils/security';
-import {
-  ZENTHROPIC_BANK_RAILS,
-  buildRaastQrPayload,
-  triggerApplePayOrWallet,
-  validatePaymentReference,
-  validateCardLuhn,
-  validateCardExpiry,
-  checkDuplicatePaymentTid,
-} from '@shared/utils/payments';
-import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { validateCardLuhn, validateCardExpiry } from '@shared/utils/payments';
 
 interface LoginPageProps {
   onBack?: () => void;
@@ -81,15 +69,13 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [customCounters, setCustomCounters] = useState<number>(8);
   const [currency, setCurrency] = useState<SupportedCurrency>('PKR');
-  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('raast');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('stripe');
   const [regPaymentRef, setRegPaymentRef] = useState('');
   const [regPaymentVerified, setRegPaymentVerified] = useState(false);
-  const [regQrDataUrl, setRegQrDataUrl] = useState('');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvc, setCardCvc] = useState('');
   const [cardHolder, setCardHolder] = useState('');
-  const [walletMobile, setWalletMobile] = useState('');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [regAutoRenew, setRegAutoRenew] = useState(true);
 
@@ -122,13 +108,92 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
       : (activePlanObj.maxCounters ?? 1);
   const activePlanPricePkr = billingCycle === 'yearly' ? activePlanObj.yearlyPkr : activePlanObj.monthlyPkr;
 
+  // Handle return from real Stripe Hosted Checkout (?stripe_session_id=cs_...)
   useEffect(() => {
-    if (regStep !== 'payment' || (paymentProvider !== 'raast' && paymentProvider !== 'bank_transfer')) return;
-    const payload = buildRaastQrPayload(activePlanPricePkr, regStoreName || 'MARTPOS');
-    void QRCode.toDataURL(payload, { width: 172, margin: 1 })
-      .then((url) => setRegQrDataUrl(url))
-      .catch(() => setRegQrDataUrl(''));
-  }, [regStep, paymentProvider, activePlanPricePkr, regStoreName]);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const stripeSessionId = params.get('stripe_session_id');
+    const stripeCancelled = params.get('stripe_cancelled');
+    if (!stripeSessionId && !stripeCancelled) return;
+
+    const savedRaw = sessionStorage.getItem('martpos_pending_reg');
+    if (savedRaw) {
+      try {
+        const s = JSON.parse(savedRaw) as {
+          regFullName?: string;
+          regStoreName?: string;
+          regEmail?: string;
+          regPhoneCountry?: string;
+          regPhone?: string;
+          regPassword?: string;
+          selectedPlan?: PlanId;
+          billingCycle?: BillingCycle;
+          customCounters?: number;
+          currency?: SupportedCurrency;
+          regAutoRenew?: boolean;
+          otpChannel?: 'email' | 'phone';
+        };
+        if (s.regFullName) setRegFullName(s.regFullName);
+        if (s.regStoreName) setRegStoreName(s.regStoreName);
+        if (s.regEmail) setRegEmail(s.regEmail);
+        if (s.regPhoneCountry) setRegPhoneCountry(s.regPhoneCountry);
+        if (s.regPhone) setRegPhone(s.regPhone);
+        if (s.regPassword) setRegPassword(s.regPassword);
+        if (s.selectedPlan) setSelectedPlan(s.selectedPlan);
+        if (s.billingCycle) setBillingCycle(s.billingCycle);
+        if (s.customCounters) setCustomCounters(s.customCounters);
+        if (s.currency) setCurrency(s.currency);
+        if (typeof s.regAutoRenew === 'boolean') setRegAutoRenew(s.regAutoRenew);
+        if (s.otpChannel) setOtpChannel(s.otpChannel);
+      } catch {
+        // ignore
+      }
+    }
+
+    setMode('register');
+    if (stripeCancelled) {
+      setRegStep('payment');
+      setError('Payment was cancelled. Please complete card checkout to receive your OTP.');
+      window.history.replaceState({}, '', window.location.pathname + '?login=1');
+      return;
+    }
+
+    if (stripeSessionId) {
+      setRegStep('payment');
+      setPaymentProcessing(true);
+      void fetch(`/api/verify-checkout-session?session_id=${encodeURIComponent(stripeSessionId)}`)
+        .then(async (r) => {
+          const data = (await r.json()) as { paid?: boolean; paymentRef?: string; error?: string };
+          if (!r.ok || !data.paid) {
+            throw new Error(data.error || 'Payment could not be verified with Stripe. OTP not sent.');
+          }
+          setRegPaymentRef(data.paymentRef || stripeSessionId);
+          setRegPaymentVerified(true);
+          sessionStorage.removeItem('martpos_pending_reg');
+          window.history.replaceState({}, '', window.location.pathname + '?login=1');
+
+          const parsed = savedRaw ? (JSON.parse(savedRaw) as { regEmail?: string; regPhone?: string; regPhoneCountry?: string; otpChannel?: 'email' | 'phone' }) : {};
+          const ch = parsed.otpChannel || 'email';
+          const ph = parsed.regPhone ? `${parsed.regPhoneCountry || '+92'}${parsed.regPhone.replace(/\D/g, '').replace(/^0+/, '')}` : '';
+          const target = ch === 'email' ? (parsed.regEmail || '').trim().toLowerCase() : ph || (parsed.regEmail || '').trim().toLowerCase();
+          if (target) {
+            const otpRes = await sendOtp(target, ch);
+            if (otpRes.success) {
+              setOtpInfo(`Payment confirmed! A 6-digit verification code has been sent to ${target}.`);
+              setRegStep('otp');
+            } else {
+              setError(otpRes.error || 'Payment succeeded, but OTP dispatch failed.');
+            }
+          }
+        })
+        .catch((err) => {
+          setError(err instanceof Error ? err.message : 'Payment verification failed.');
+        })
+        .finally(() => {
+          setPaymentProcessing(false);
+        });
+    }
+  }, [sendOtp]);
 
   const handleSignIn = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -718,7 +783,7 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
           </div>
         )}
 
-        {/* REGISTER ORGANIZATION STEP 2B: CURSOR / ANTIGRAVITY-STYLE SPLIT CHECKOUT */}
+        {/* REGISTER ORGANIZATION STEP 2B: CURSOR / ANTIGRAVITY-STYLE STRIPE CARD CHECKOUT */}
         {mode === 'register' && regStep === 'payment' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT COLUMN: ORDER SUMMARY */}
@@ -751,10 +816,8 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   <span className="font-semibold">{formatPlanPrice(activePlanPricePkr, currency)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Gateway Processing Fee</span>
-                  <span className="font-semibold text-emerald-600">
-                    {paymentProvider === 'raast' || paymentProvider === 'bank_transfer' ? 'Rs. 0 (Free)' : 'Included'}
-                  </span>
+                  <span className="text-slate-500">Payment Method</span>
+                  <span className="font-semibold">Card / Apple Pay (Stripe)</span>
                 </div>
                 <div className={`pt-2 border-t flex justify-between text-sm font-black ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
                   <span>Total due today</span>
@@ -772,226 +835,66 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
               </ul>
             </div>
 
-            {/* RIGHT COLUMN: EXPRESS CHECKOUT (APPLE PAY, RAAST QR, CARD, WALLET) */}
+            {/* RIGHT COLUMN: STRIPE CARD & APPLE PAY CHECKOUT */}
             <div className="lg:col-span-7 space-y-4">
-              {/* Express Apple Pay Bar */}
-              <button
-                type="button"
-                disabled={paymentProcessing || loading}
-                onClick={() => {
-                  setError(null);
-                  setPaymentProvider('apple_pay');
-                  void triggerApplePayOrWallet({
-                    label: `MartPOS ${activePlanObj.name}`,
-                    amountPkr: activePlanPricePkr,
-                    orgName: regStoreName.trim() || 'MartPOS Store',
-                  }).then((res) => {
-                    if (res.success && res.transactionRef) {
-                      setRegPaymentRef(res.transactionRef);
-                      setRegPaymentVerified(true);
-                      void handleSendOtpAndContinue();
-                    } else {
-                      setError(res.message);
-                    }
-                  });
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-black hover:bg-slate-900 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition"
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>Pay with Apple Pay / Express Wallet</span>
-              </button>
-
-              <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-slate-400 font-bold">
-                <span className={`px-3 z-10 ${isLight ? 'bg-white' : 'bg-slate-900'}`}>Or pay with</span>
-                <div className={`absolute inset-x-0 h-px ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`} />
+              <div className={`p-3.5 rounded-xl border text-xs ${isLight ? 'bg-amber-50/70 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200'}`}>
+                <strong>Verified Payment Required:</strong> OTP verification code will only be sent after your Card / Apple Pay payment is successfully charged.
               </div>
 
-              {/* Payment Method Tabs */}
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                {[
-                  { id: 'raast' as PaymentProvider, label: 'NayaPay / Raast QR' },
-                  { id: 'stripe' as PaymentProvider, label: 'Credit / Debit Card' },
-                  { id: 'jazzcash' as PaymentProvider, label: 'JazzCash / EasyPaisa' },
-                ].map((tab) => {
-                  const active =
-                    paymentProvider === tab.id ||
-                    (tab.id === 'raast' && paymentProvider === 'bank_transfer') ||
-                    (tab.id === 'jazzcash' && paymentProvider === 'easypaisa');
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setError(null);
-                        setPaymentProvider(tab.id);
-                      }}
-                      className={`py-2 px-2.5 rounded-xl border font-bold transition text-center ${
-                        active
-                          ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                          : isLight
-                            ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                            : 'border-slate-800 bg-slate-950 text-slate-300'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* TAB 1: NAYAPAY / RAAST QR */}
-              {(paymentProvider === 'raast' || paymentProvider === 'bank_transfer') && (
-                <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4" /> Scan Meezan Bank or NayaPay Raast QR (0% Fee)
-                    </span>
-                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                      Instant · PKR {activePlanPricePkr.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {ZENTHROPIC_BANK_RAILS.map((rail) => {
-                      const imgSrc = rail.staticQrPath || regQrDataUrl;
-                      return (
-                        <div
-                          key={rail.id}
-                          className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col items-center text-center space-y-2"
-                        >
-                          <div className="text-xs font-black text-slate-900 dark:text-white">{rail.bankName}</div>
-                          {imgSrc && (
-                            <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs">
-                              <img src={imgSrc} alt={`${rail.bankName} QR`} className="w-32 h-32 object-contain block" />
-                            </div>
-                          )}
-                          <div className="space-y-0.5 text-[11px]">
-                            <div>Title: <strong>{rail.accountTitle}</strong></div>
-                            <div className="font-mono font-bold text-slate-700 dark:text-slate-300">{rail.maskedAccount}</div>
-                            <div className="text-[10px] text-slate-500">{rail.branch}</div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div>
-                    <label className={labelCls}>Transaction / TID Reference after QR Scan *</label>
-                    <input
-                      type="text"
-                      value={regPaymentRef}
-                      onChange={(e) => setRegPaymentRef(e.target.value)}
-                      placeholder="Enter TID from receipt (e.g. RAAST-987654)"
-                      className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
-                    />
-                  </div>
+              <div className="space-y-3">
+                <div>
+                  <label className={labelCls}>Card Number (Visa / Mastercard) *</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={19}
+                    value={cardNumber}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 16);
+                      setCardNumber(digits.replace(/(\d{4})(?=\d)/g, '$1 '));
+                    }}
+                    placeholder="4242 4242 4242 4242"
+                    className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
+                  />
                 </div>
-              )}
-
-              {/* TAB 2: CREDIT / DEBIT CARD (STRIPE-STYLE) */}
-              {paymentProvider === 'stripe' && (
-                <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className={labelCls}>Card Number *</label>
+                    <label className={labelCls}>Expiry (MM / YY) *</label>
                     <input
                       type="text"
-                      inputMode="numeric"
-                      maxLength={19}
-                      value={cardNumber}
+                      maxLength={5}
+                      value={cardExpiry}
                       onChange={(e) => {
-                        const digits = e.target.value.replace(/\D/g, '').slice(0, 16);
-                        setCardNumber(digits.replace(/(\d{4})(?=\d)/g, '$1 '));
+                        const d = e.target.value.replace(/\D/g, '').slice(0, 4);
+                        setCardExpiry(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
                       }}
-                      placeholder="4242 4242 4242 4242"
-                      className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className={labelCls}>Expiry (MM / YY) *</label>
-                      <input
-                        type="text"
-                        maxLength={5}
-                        value={cardExpiry}
-                        onChange={(e) => {
-                          const d = e.target.value.replace(/\D/g, '').slice(0, 4);
-                          setCardExpiry(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
-                        }}
-                        placeholder="12/28"
-                        className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>CVC *</label>
-                      <input
-                        type="password"
-                        maxLength={4}
-                        value={cardCvc}
-                        onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        placeholder="123"
-                        className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className={labelCls}>Cardholder Name *</label>
-                    <input
-                      type="text"
-                      value={cardHolder}
-                      onChange={(e) => setCardHolder(e.target.value)}
-                      placeholder={regFullName || 'Full name on card'}
-                      className={inputCls.replace('pl-10', 'pl-3.5')}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: JAZZCASH / EASYPAISA */}
-              {(paymentProvider === 'jazzcash' || paymentProvider === 'easypaisa') && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentProvider('jazzcash')}
-                      className={`py-2 rounded-xl border font-bold ${paymentProvider === 'jazzcash' ? 'border-amber-500 bg-amber-500/10' : 'border-slate-300 dark:border-slate-700'}`}
-                    >
-                      JazzCash
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentProvider('easypaisa')}
-                      className={`py-2 rounded-xl border font-bold ${paymentProvider === 'easypaisa' ? 'border-amber-500 bg-amber-500/10' : 'border-slate-300 dark:border-slate-700'}`}
-                    >
-                      EasyPaisa
-                    </button>
-                  </div>
-                  <div>
-                    <label className={labelCls}>Mobile Account Number (03XX-XXXXXXX) *</label>
-                    <input
-                      type="tel"
-                      value={walletMobile}
-                      onChange={(e) => setWalletMobile(e.target.value.replace(/[^\d-]/g, '').slice(0, 12))}
-                      placeholder="03001234567"
+                      placeholder="12/28"
                       className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
                     />
                   </div>
                   <div>
-                    <label className={labelCls}>Transaction / TID Reference *</label>
+                    <label className={labelCls}>CVC *</label>
                     <input
-                      type="text"
-                      value={regPaymentRef}
-                      onChange={(e) => setRegPaymentRef(e.target.value)}
-                      placeholder="Enter Wallet TID (e.g. JC-987654)"
+                      type="password"
+                      maxLength={4}
+                      value={cardCvc}
+                      onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="123"
                       className={`${inputCls.replace('pl-10', 'pl-3.5')} font-mono`}
                     />
                   </div>
                 </div>
-              )}
-
-              {regPaymentVerified && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>Payment authorized! Sending OTP verification code...</span>
+                <div>
+                  <label className={labelCls}>Cardholder Name *</label>
+                  <input
+                    type="text"
+                    value={cardHolder}
+                    onChange={(e) => setCardHolder(e.target.value)}
+                    placeholder={regFullName || 'Full name on card'}
+                    className={inputCls.replace('pl-10', 'pl-3.5')}
+                  />
                 </div>
-              )}
+              </div>
 
               <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 cursor-pointer text-xs">
                 <input
@@ -1005,10 +908,17 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                     Enable Auto-Renewal on Expiry (Recommended)
                   </span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    You will receive a reminder notification <strong>3 days before expiry</strong>. Authorized payment methods renew automatically so your counters never stop.
+                    You will receive a reminder notification <strong>3 days before expiry</strong>. Your card/wallet renews automatically so your counters never stop.
                   </p>
                 </div>
               </label>
+
+              {regPaymentVerified && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>Payment verified! Sending OTP verification code...</span>
+                </div>
+              )}
 
               <div className="flex items-center gap-3 pt-1">
                 <button
@@ -1024,71 +934,85 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                   onClick={() => {
                     void (async () => {
                       setError(null);
-                      let finalRef = regPaymentRef.trim();
-                      if (paymentProvider === 'stripe') {
-                        const digits = cardNumber.replace(/\D/g, '');
-                        if (!validateCardLuhn(digits)) {
-                          setError('Invalid Card Number (Luhn check failed). Please verify your card digits.');
-                          return;
-                        }
-                        if (!validateCardExpiry(cardExpiry)) {
-                          setError('Card expiry must be a valid future date in MM/YY format.');
-                          return;
-                        }
-                        if (!/^\d{3,4}$/.test(cardCvc.trim())) {
-                          setError('Please enter a valid 3 or 4 digit CVC.');
-                          return;
-                        }
-                        if (!VALIDATION_REGEX.fullName.test((cardHolder || regFullName).trim())) {
-                          setError('Please enter the cardholder full name.');
-                          return;
-                        }
-                        finalRef = `CARD-${digits.slice(-4)}-${Date.now().toString(36).toUpperCase()}`;
-                        setRegPaymentRef(finalRef);
-                      } else if (paymentProvider === 'jazzcash' || paymentProvider === 'easypaisa') {
-                        if (!/^03\d{9}$/.test(walletMobile.replace(/\D/g, ''))) {
-                          setError('Please enter a valid 11-digit Pakistani mobile wallet number (03XXXXXXXXX).');
-                          return;
-                        }
-                        const refErr = validatePaymentReference(paymentProvider, finalRef);
-                        if (refErr) {
-                          setError(refErr);
-                          return;
-                        }
-                      } else {
-                        const refErr = validatePaymentReference(paymentProvider, finalRef);
-                        if (refErr) {
-                          setError(refErr);
-                          return;
-                        }
+                      const digits = cardNumber.replace(/\D/g, '');
+                      if (!validateCardLuhn(digits)) {
+                        setError('Invalid Card Number (Luhn check failed). Please verify your card digits.');
+                        return;
+                      }
+                      if (!validateCardExpiry(cardExpiry)) {
+                        setError('Card expiry must be a valid future date in MM/YY format.');
+                        return;
+                      }
+                      if (!/^\d{3,4}$/.test(cardCvc.trim())) {
+                        setError('Please enter a valid 3 or 4 digit CVC.');
+                        return;
+                      }
+                      if (!VALIDATION_REGEX.fullName.test((cardHolder || regFullName).trim())) {
+                        setError('Please enter the cardholder full name.');
+                        return;
                       }
 
                       setPaymentProcessing(true);
-                      const sb = getSupabase();
-                      if (sb && isSupabaseConfigured && paymentProvider !== 'stripe') {
-                        const isDuplicate = await checkDuplicatePaymentTid(sb, finalRef);
-                        if (isDuplicate) {
+                      try {
+                        sessionStorage.setItem(
+                          'martpos_pending_reg',
+                          JSON.stringify({
+                            regFullName,
+                            regStoreName,
+                            regEmail,
+                            regPhoneCountry,
+                            regPhone,
+                            regPassword,
+                            selectedPlan,
+                            billingCycle,
+                            customCounters,
+                            currency,
+                            regAutoRenew,
+                            otpChannel,
+                          }),
+                        );
+                        const resp = await fetch('/api/create-checkout-session', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            planId: selectedPlan,
+                            planName: activePlanObj.name,
+                            amountPkr: activePlanPricePkr,
+                            billingCycle,
+                            orgName: regStoreName.trim(),
+                            email: regEmail.trim().toLowerCase(),
+                            counters: resolvedCounters,
+                            autoRenew: regAutoRenew,
+                            origin: window.location.origin,
+                          }),
+                        });
+                        const data = (await resp.json()) as { url?: string; error?: string };
+                        if (!resp.ok || !data.url) {
+                          setError(
+                            data.error ||
+                              'Payment gateway could not charge your card. OTP will NOT be sent until payment succeeds.',
+                          );
                           setPaymentProcessing(false);
-                          setError('This Transaction / TID Reference has already been used. Please enter a unique TID from your receipt.');
                           return;
                         }
-                      }
-
-                      setTimeout(() => {
+                        window.location.href = data.url;
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Payment gateway unreachable. OTP cannot be sent without verified payment.',
+                        );
                         setPaymentProcessing(false);
-                        setRegPaymentVerified(true);
-                        void handleSendOtpAndContinue();
-                      }, 400);
+                      }
                     })();
                   }}
                   className="flex-1 py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
                 >
+                  <CreditCard className="h-4 w-4" />
                   <span>
                     {paymentProcessing
-                      ? 'Authorizing Payment...'
-                      : loading
-                        ? 'Sending OTP...'
-                        : `Pay ${formatPlanPrice(activePlanPricePkr, currency)} & Continue to OTP`}
+                      ? 'Connecting to Stripe Checkout...'
+                      : `Pay ${formatPlanPrice(activePlanPricePkr, currency)} with Card / Apple Pay`}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>

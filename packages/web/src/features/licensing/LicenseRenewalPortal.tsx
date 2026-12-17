@@ -1,14 +1,8 @@
-import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import { useState } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { SUBSCRIPTION_PLANS, type BillingCycle, type PaymentProvider, type PlanId } from '@shared/constants/plans';
-import {
-  ZENTHROPIC_BANK_RAILS,
-  buildRaastQrPayload,
-  triggerApplePayOrWallet,
-  validatePaymentReference,
-} from '@shared/utils/payments';
-import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft, Smartphone, Landmark } from 'lucide-react';
+import { validateCardLuhn, validateCardExpiry } from '@shared/utils/payments';
+import { KeyRound, Upload, CheckCircle2, CreditCard, RefreshCw, Database, Mail, ArrowLeft } from 'lucide-react';
 
 interface LicenseRenewalPortalProps {
   defaultOrgName?: string;
@@ -30,12 +24,14 @@ export function LicenseRenewalPortal({
   const [machineCode, setMachineCode] = useState('');
   const [targetPlan, setTargetPlan] = useState<PlanId>(defaultPlan);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
-  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('jazzcash');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('stripe');
   const [paymentRef, setPaymentRef] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvc, setCardCvc] = useState('');
   const [dbBackupJson, setDbBackupJson] = useState<string>('');
   const [dbBackupFileName, setDbBackupFileName] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
     licenseKey: string;
@@ -46,14 +42,6 @@ export function LicenseRenewalPortal({
   const isUpgradeToOnline = defaultPlan === 'offline_single' && targetPlan !== 'offline_single';
   const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === targetPlan) ?? SUBSCRIPTION_PLANS[0]!;
   const amountPkr = billingCycle === 'yearly' ? planObj.yearlyPkr : planObj.monthlyPkr;
-
-  useEffect(() => {
-    if (paymentProvider !== 'raast' && paymentProvider !== 'bank_transfer') return;
-    const payload = buildRaastQrPayload(amountPkr, orgName || 'MARTPOS');
-    void QRCode.toDataURL(payload, { width: 176, margin: 1 })
-      .then((url) => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(''));
-  }, [paymentProvider, amountPkr, orgName]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
@@ -338,104 +326,102 @@ export function LicenseRenewalPortal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-3">
             <div>
-              <label className="block font-bold mb-1">Payment Method *</label>
-              <select value={paymentProvider} onChange={(e) => setPaymentProvider(e.target.value as PaymentProvider)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium">
-                <option value="raast">Raast Instant (Free SBP Bank-to-Bank)</option>
-                <option value="bank_transfer">Bank IBFT (Meezan / SadaPay / NayaPay — Free)</option>
-                <option value="apple_pay">Apple Pay / Express Wallet</option>
-                <option value="jazzcash">JazzCash</option>
-                <option value="easypaisa">EasyPaisa</option>
-                <option value="stripe">Card / Stripe</option>
-              </select>
+              <label className="block font-bold mb-1">Card Number (Visa / Mastercard) *</label>
+              <input
+                required
+                inputMode="numeric"
+                maxLength={19}
+                value={cardNumber}
+                onChange={(e) => {
+                  const d = e.target.value.replace(/\D/g, '').slice(0, 16);
+                  setCardNumber(d.replace(/(\d{4})(?=\d)/g, '$1 '));
+                  setPaymentProvider('stripe');
+                  setPaymentRef(`CARD-${d.slice(-4)}`);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs"
+                placeholder="4242 4242 4242 4242"
+              />
             </div>
-            <div>
-              <label className="block font-bold mb-1">
-                {paymentProvider === 'apple_pay' ? 'Apple Pay Authorization' : 'Transaction / TID Reference *'}
-              </label>
-              {paymentProvider === 'apple_pay' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    void triggerApplePayOrWallet({
-                      label: `MartPOS ${planObj.name}`,
-                      amountPkr,
-                      orgName: orgName.trim() || 'MartPOS Store',
-                    }).then((res) => {
-                      if (res.success && res.transactionRef) {
-                        setPaymentRef(res.transactionRef);
-                      } else {
-                        setError(res.message);
-                      }
-                    });
-                  }}
-                  className="w-full py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-700"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>{paymentRef.startsWith('APW-') ? `Authorized: ${paymentRef}` : 'Pay with Apple Pay / Wallet'}</span>
-                </button>
-              ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold mb-1">Expiry (MM/YY) *</label>
                 <input
                   required
-                  value={paymentRef}
-                  onChange={(e) => setPaymentRef(e.target.value)}
+                  maxLength={5}
+                  value={cardExpiry}
+                  onChange={(e) => {
+                    const d = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    setCardExpiry(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
+                  }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs"
-                  placeholder="TXN-987654 or RAAST TID"
+                  placeholder="12/28"
                 />
-              )}
+              </div>
+              <div>
+                <label className="block font-bold mb-1">CVC *</label>
+                <input
+                  required
+                  type="password"
+                  maxLength={4}
+                  value={cardCvc}
+                  onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs"
+                  placeholder="123"
+                />
+              </div>
             </div>
           </div>
 
-          {(paymentProvider === 'raast' || paymentProvider === 'bank_transfer') && (
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Landmark className="w-4 h-4" /> Scan Meezan Bank or NayaPay Raast QR (0% Fee)
-                </span>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                  PKR {amountPkr.toLocaleString()}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {ZENTHROPIC_BANK_RAILS.map((rail) => {
-                  const imgSrc = rail.staticQrPath || qrDataUrl;
-                  return (
-                    <div
-                      key={rail.id}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col items-center text-center space-y-2"
-                    >
-                      <div className="text-xs font-black text-slate-900 dark:text-white">{rail.bankName}</div>
-                      {imgSrc && (
-                        <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs">
-                          <img src={imgSrc} alt={`${rail.bankName} QR`} className="w-32 h-32 object-contain block" />
-                        </div>
-                      )}
-                      <div className="space-y-0.5 text-[11px]">
-                        <div>Title: <strong>{rail.accountTitle}</strong></div>
-                        <div className="font-mono font-bold text-slate-700 dark:text-slate-300">{rail.maskedAccount}</div>
-                        <div className="text-[10px] text-slate-500">{rail.branch}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           <button
-            type="submit"
+            type="button"
             disabled={loading}
-            onClick={(e) => {
-              const refErr = validatePaymentReference(paymentProvider, paymentRef);
-              if (refErr) {
-                e.preventDefault();
-                setError(refErr);
-              } else if (paymentProvider === 'apple_pay' && !paymentRef) {
-                e.preventDefault();
-                setError('Please complete Apple Pay authorization first or choose Raast / Bank IBFT.');
-              }
+            onClick={() => {
+              void (async () => {
+                setError(null);
+                const digits = cardNumber.replace(/\D/g, '');
+                if (!validateCardLuhn(digits)) {
+                  setError('Invalid Card Number (Luhn check failed).');
+                  return;
+                }
+                if (!validateCardExpiry(cardExpiry)) {
+                  setError('Card expiry must be a valid future MM/YY date.');
+                  return;
+                }
+                if (!/^\d{3,4}$/.test(cardCvc.trim())) {
+                  setError('Please enter a valid 3 or 4 digit CVC.');
+                  return;
+                }
+                setLoading(true);
+                try {
+                  const resp = await fetch('/api/create-checkout-session', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      planId: targetPlan,
+                      planName: planObj.name,
+                      amountPkr,
+                      billingCycle,
+                      orgName: orgName.trim(),
+                      email: email.trim().toLowerCase(),
+                      counters: planObj.maxCounters ?? 8,
+                      autoRenew: true,
+                      origin: window.location.origin,
+                    }),
+                  });
+                  const data = (await resp.json()) as { url?: string; error?: string };
+                  if (!resp.ok || !data.url) {
+                    setError(data.error || 'Payment gateway could not charge your card.');
+                    setLoading(false);
+                    return;
+                  }
+                  window.location.href = data.url;
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Stripe payment gateway unreachable.');
+                  setLoading(false);
+                }
+              })();
             }}
             className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 disabled:opacity-60"
           >
