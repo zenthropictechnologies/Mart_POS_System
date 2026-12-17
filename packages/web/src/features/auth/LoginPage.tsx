@@ -23,6 +23,8 @@ import {
   CheckCircle2,
   CreditCard,
   KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { LicenseRenewalPortal } from '@/features/licensing/LicenseRenewalPortal';
 import {
@@ -75,6 +77,8 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showSignInPass, setShowSignInPass] = useState(false);
+  const [showRegPass, setShowRegPass] = useState(false);
 
   const { loginWithRole, register, sendOtp, verifyOtp } = useAuthStore();
 
@@ -84,9 +88,9 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
     ? 'bg-white border-slate-200 shadow-xl shadow-slate-200/60'
     : 'bg-slate-900 border-slate-800 shadow-2xl';
   const inputCls = isLight
-    ? 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500'
-    : 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500';
-  const labelCls = `block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`;
+    ? 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-500 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500'
+    : 'w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-400 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500';
+  const labelCls = `block text-xs font-bold mb-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`;
 
   const activePlanObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan)!;
   const resolvedCounters =
@@ -196,7 +200,15 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
 
   return (
     <div className={`h-screen overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 transition-colors ${bgPage}`}>
-      <div className={`w-full ${mode === 'register' && regStep === 'plan' ? 'max-w-4xl' : 'max-w-lg'} rounded-2xl border p-6 sm:p-8 transition-all ${bgCard}`}>
+      <div
+        className={`w-full ${
+          mode === 'register' && regStep === 'plan'
+            ? 'max-w-4xl'
+            : mode === 'register'
+              ? 'max-w-xl'
+              : 'max-w-lg'
+        } rounded-2xl border p-6 sm:p-8 transition-all ${bgCard}`}
+      >
         {/* Top bar */}
         <div className="flex items-center justify-between mb-6">
           {onBack ? (
@@ -344,15 +356,23 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
             <div>
               <label className={labelCls}>Password</label>
               <div className="relative">
-                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="password"
+                  type={showSignInPass ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className={inputCls}
+                  className={`${inputCls} pr-10`}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowSignInPass((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                  aria-label={showSignInPass ? 'Hide password' : 'Show password'}
+                >
+                  {showSignInPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
             </div>
 
@@ -401,11 +421,11 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-3.5">
               <div>
-                <label className={labelCls}>Work Email</label>
+                <label className={labelCls}>Work Email *</label>
                 <div className="relative">
-                  <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     required
@@ -418,12 +438,12 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
               </div>
               <div>
                 <label className={labelCls}>Phone Number (for OTP) *</label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-2">
                   <select
                     aria-label="Country code"
                     value={regPhoneCountry}
                     onChange={(e) => setRegPhoneCountry(e.target.value)}
-                    className={`w-[120px] shrink-0 px-2 py-2.5 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 ${
+                    className={`w-[155px] shrink-0 px-3 py-2.5 rounded-xl border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 ${
                       isLight
                         ? 'border-slate-300 bg-white text-slate-900'
                         : 'border-slate-700 bg-slate-950 text-white'
@@ -435,8 +455,8 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
                       </option>
                     ))}
                   </select>
-                  <div className="relative flex-1">
-                    <Phone className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <div className="relative flex-1 min-w-0">
+                    <Phone className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
                       required
@@ -453,18 +473,26 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
             </div>
 
             <div>
-              <label className={labelCls}>Admin Password (min 6 chars, letters + numbers)</label>
+              <label className={labelCls}>Admin Password (min 6 chars, letters + numbers) *</label>
               <div className="relative">
-                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="password"
+                  type={showRegPass ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   placeholder="e.g. Store2026!"
-                  className={inputCls}
+                  className={`${inputCls} pr-10`}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowRegPass((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                  aria-label={showRegPass ? 'Hide password' : 'Show password'}
+                >
+                  {showRegPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
             </div>
 
