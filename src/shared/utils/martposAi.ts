@@ -242,19 +242,39 @@ export async function askMartPosCopilotAsync(
   geminiApiKey?: string,
 ): Promise<string> {
   const localReply = answerMartPosAiQuestion(question, report, storeName, telemetry);
+  const contextSummary = {
+    storeName,
+    activeSkus: report.totalActiveSkus,
+    lowStockCount: report.lowStockCount,
+    inventoryCostPkr: report.totalInventoryCostPkr,
+    inventoryRetailPkr: report.totalRetailValuePkr,
+    topReorders: report.reorderSuggestions.slice(0, 5),
+    topSlowMovers: report.slowMovers.slice(0, 5),
+    telemetry,
+  };
+
+  // 1. Try server-side free Gemini proxy (/api/ai-copilot) so API key stays protected on server
+  try {
+    const isWebHttp = typeof window !== 'undefined' && window.location.protocol.startsWith('http');
+    const endpoint = isWebHttp
+      ? '/api/ai-copilot'
+      : 'https://zenthropic-martpos-web.vercel.app/api/ai-copilot';
+    const proxyRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, storeName, mode: 'store', context: contextSummary }),
+    });
+    if (proxyRes.ok) {
+      const pJson = (await proxyRes.json()) as { reply?: string; fallback?: boolean };
+      if (pJson.reply && !pJson.fallback) return pJson.reply;
+    }
+  } catch {
+    // Offline or proxy unreachable -> fall through to direct key or local ML engine
+  }
+
   if (!geminiApiKey) return localReply;
 
   try {
-    const contextSummary = {
-      storeName,
-      activeSkus: report.totalActiveSkus,
-      lowStockCount: report.lowStockCount,
-      inventoryCostPkr: report.totalInventoryCostPkr,
-      inventoryRetailPkr: report.totalRetailValuePkr,
-      topReorders: report.reorderSuggestions.slice(0, 5),
-      topSlowMovers: report.slowMovers.slice(0, 5),
-      telemetry,
-    };
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
       {

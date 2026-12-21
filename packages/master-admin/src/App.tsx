@@ -249,6 +249,7 @@ export function App(): React.JSX.Element {
   const [message, setMessage] = useState<string | null>(null);
   const [issuedKey, setIssuedKey] = useState<{ orgName: string; key: string } | null>(null);
   const [broadcastText, setBroadcastText] = useState('');
+  const [actionDays, setActionDays] = useState<number>(30);
 
   const isLight = theme === 'light';
   const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -542,16 +543,37 @@ export function App(): React.JSX.Element {
     }
   };
 
-  const handlePlanChange = async (mart: MartRow, plan: string, maxCounters: number): Promise<void> => {
+  const handlePlanChange = async (
+    mart: MartRow,
+    plan: string,
+    maxCounters: number,
+    days = actionDays,
+  ): Promise<void> => {
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
+    const effectiveDays = Math.max(1, Number(days || (plan === 'free_trial' ? 7 : 30)));
+    const expiresIso = new Date(Date.now() + effectiveDays * 86400000).toISOString();
+
+    let issuedLicense: string | null = null;
+    if (plan !== 'free_trial') {
+      const { signEnterpriseLicensePayload } = await import('../../../src/shared/utils/security');
+      issuedLicense = await signEnterpriseLicensePayload({
+        orgId: mart.orgId,
+        plan,
+        maxCounters,
+        expiresAt: expiresIso,
+      });
+    }
+
     const { error } = await sb.from('subscriptions').upsert(
       {
         org_id: mart.orgId,
         system_slug: mart.productSlug || 'mart_pos',
         plan,
         max_counters: maxCounters,
-        ...(plan === 'free_trial' ? { license_key: null } : {}),
+        license_key: issuedLicense,
+        expires_at: expiresIso,
+        trial_ends_at: expiresIso,
         status: 'active',
         updated_at: new Date().toISOString(),
       },
@@ -561,8 +583,18 @@ export function App(): React.JSX.Element {
       setMessage(`Failed to update plan: ${error.message}`);
       return;
     }
-    setMessage(`Updated ${mart.name} to ${plan} (${maxCounters} counters) in ${env.toUpperCase()}.`);
-    await recordAudit('PLAN_UPDATED', mart.name, `New Plan=${plan}, MaxCounters=${maxCounters}`, mart.orgId);
+    if (issuedLicense) {
+      setIssuedKey({ orgName: mart.name, key: issuedLicense });
+    }
+    setMessage(
+      `Updated ${mart.name} to ${plan} (${maxCounters} counter${maxCounters > 1 ? 's' : ''}) for ${effectiveDays} days (until ${new Date(expiresIso).toLocaleDateString()}).`,
+    );
+    await recordAudit(
+      'PLAN_UPDATED',
+      mart.name,
+      `New Plan=${plan}, MaxCounters=${maxCounters}, Days=${effectiveDays}, Expires=${expiresIso.slice(0, 10)}`,
+      mart.orgId,
+    );
     await loadData();
   };
 
@@ -1184,6 +1216,33 @@ export function App(): React.JSX.Element {
                   <option value="ACTIVE">Active</option>
                   <option value="SUSPENDED">Suspended</option>
                 </select>
+                <div className="flex items-center gap-1.5 border-l border-slate-200 dark:border-slate-700 pl-2.5">
+                  <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap">Plan / Extend Duration:</span>
+                  <select
+                    value={[7, 14, 30, 90, 180, 365].includes(actionDays) ? String(actionDays) : 'custom'}
+                    onChange={(e) => {
+                      if (e.target.value !== 'custom') setActionDays(Number(e.target.value));
+                    }}
+                    className={`px-2.5 py-2 text-xs font-bold rounded-lg border ${isLight ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-amber-500/10 border-amber-500/40 text-amber-300'}`}
+                  >
+                    <option value="7">7 Days</option>
+                    <option value="14">14 Days</option>
+                    <option value="30">30 Days (1 Month)</option>
+                    <option value="90">90 Days (3 Months)</option>
+                    <option value="180">180 Days (6 Months)</option>
+                    <option value="365">365 Days (1 Year)</option>
+                    <option value="custom">Custom Days</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={actionDays}
+                    onChange={(e) => setActionDays(Math.max(1, Number(e.target.value) || 1))}
+                    title="Custom duration in days"
+                    className={`w-16 px-2 py-2 text-xs font-mono font-bold rounded-lg border ${isLight ? 'bg-white border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                  />
+                </div>
               </div>
 
               <div className={`${cardCls} overflow-hidden`}>
@@ -1234,8 +1293,8 @@ export function App(): React.JSX.Element {
                           <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
                             <button onClick={() => setSelectedMart(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Inspect"><Eye className="h-3.5 w-3.5" /></button>
                             <button onClick={() => handleDownloadInvoice(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Download PKR Invoice"><Receipt className="h-3.5 w-3.5 text-emerald-600" /></button>
-                            <button onClick={() => void handleIssueKey(m)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-500 text-slate-950 text-[11px] font-bold"><KeyRound className="h-3.5 w-3.5" />Issue</button>
-                            <button onClick={() => void handleExtendTrial(m, 7)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="+7 Days"><CalendarPlus className="h-3.5 w-3.5 text-amber-500" /></button>
+                            <button onClick={() => void handleIssueKey(m, actionDays)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-500 text-slate-950 text-[11px] font-bold" title={`Issue ${actionDays}-day HMAC Key`}><KeyRound className="h-3.5 w-3.5" />Issue</button>
+                            <button onClick={() => void handleExtendTrial(m, actionDays)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title={`Extend by +${actionDays} Days`}><CalendarPlus className="h-3.5 w-3.5 text-amber-500" />+{actionDays}d</button>
                             <button onClick={() => void handleForceLogoutOrg(m)} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold ${isLight ? 'border-slate-300' : 'border-slate-700'}`} title="Force Logout Active Sessions"><PowerOff className="h-3.5 w-3.5 text-slate-600" /></button>
                             <button onClick={() => void handleSuspend(m)} className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-rose-200 text-rose-600 text-[11px] font-semibold" title="Suspend / Reactivate"><Ban className="h-3.5 w-3.5" /></button>
                           </td>

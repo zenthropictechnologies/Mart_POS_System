@@ -824,18 +824,42 @@
         ? 'Main <strong>Zenthropic AI Assistant</strong> hoon! Aap mujh se MartPOS pricing, 7-day free trial, offline vs cloud mode, Zenthropic ke baqi products, ya Founder Mubeen Qazi ke baray me pooch sakte hain.'
         : 'I am the <strong>Zenthropic AI Assistant</strong>. I can help you with MartPOS pricing, our 7-day free trial, offline SQLite vs cloud plans, upcoming Zenthropic Suite products, licensing, or founder details. Click a quick option above or type your question below!';
     }
-    function askQuickAi(text) {
+    async function askQuickAi(text) {
       appendAiMsg('user', text);
-      setTimeout(() => appendAiMsg('bot', replyZenthropicAi(text)), 180);
+      try {
+        const res = await fetch('https://zenthropic-martpos-web.vercel.app/api/ai-copilot', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: text, mode: 'sales', storeName: 'Zenthropic Technologies' })
+        });
+        const data = await res.json();
+        if (data && data.reply && !data.fallback) {
+          appendAiMsg('bot', escSiteHtml(data.reply).replace(/\n/g, '<br>'));
+          return;
+        }
+      } catch {}
+      appendAiMsg('bot', replyZenthropicAi(text));
     }
-    function handleAiSubmit(e) {
+    async function handleAiSubmit(e) {
       e.preventDefault();
       const inp = document.getElementById('ai-input');
       const q = inp.value.trim();
       if (!q) return;
-      appendAiMsg('user', q.replace(/</g, '&lt;'));
+      appendAiMsg('user', escSiteHtml(q));
       inp.value = '';
-      setTimeout(() => appendAiMsg('bot', replyZenthropicAi(q)), 200);
+      try {
+        const res = await fetch('https://zenthropic-martpos-web.vercel.app/api/ai-copilot', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q, mode: 'sales', storeName: 'Zenthropic Technologies' })
+        });
+        const data = await res.json();
+        if (data && data.reply && !data.fallback) {
+          appendAiMsg('bot', escSiteHtml(data.reply).replace(/\n/g, '<br>'));
+          return;
+        }
+      } catch {}
+      appendAiMsg('bot', replyZenthropicAi(q));
     }
   </script>
 

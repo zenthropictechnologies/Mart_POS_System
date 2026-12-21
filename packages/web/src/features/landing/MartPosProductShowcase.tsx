@@ -147,9 +147,21 @@ export function MartPosProductShowcase({ onProceedToLogin }: MartPosProductShowc
   const handleAiSend = (customPrompt?: string) => {
     const q = (customPrompt ?? aiInput).trim();
     if (!q) return;
-    const reply = answerMartPosSalesAiQuestion(q);
-    setAiMessages((prev) => [...prev, { sender: 'user', text: q }, { sender: 'bot', text: reply }]);
+    setAiMessages((prev) => [...prev, { sender: 'user', text: q }]);
     if (!customPrompt) setAiInput('');
+    void fetch('/api/ai-copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, mode: 'sales', storeName: 'MartPOS Showcase' }),
+    })
+      .then((r) => r.json())
+      .then((data: { reply?: string; fallback?: boolean }) => {
+        const reply = data.reply && !data.fallback ? data.reply : answerMartPosSalesAiQuestion(q);
+        setAiMessages((prev) => [...prev, { sender: 'bot', text: reply }]);
+      })
+      .catch(() => {
+        setAiMessages((prev) => [...prev, { sender: 'bot', text: answerMartPosSalesAiQuestion(q) }]);
+      });
   };
 
   return (
