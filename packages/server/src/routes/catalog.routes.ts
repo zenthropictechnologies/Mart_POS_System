@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { supabase } from '../lib/supabaseClient.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const catalogRouter = Router();
 
@@ -31,7 +32,7 @@ const FALLBACK_PRODUCTS = [
 ];
 
 // GET /api/v1/catalog/products
-catalogRouter.get('/products', async (req: Request, res: Response) => {
+catalogRouter.get('/products', asyncHandler(async (req: Request, res: Response) => {
   const orgId = req.orgId!;
   const { data, error } = await supabase
     .from('cloud_products')
@@ -57,20 +58,36 @@ catalogRouter.get('/products', async (req: Request, res: Response) => {
     data: data ?? [],
     total: data?.length ?? 0,
   });
-});
+}));
 
 // GET /api/v1/catalog/barcode/:barcode
-catalogRouter.get('/barcode/:barcode', async (req: Request, res: Response) => {
+catalogRouter.get('/barcode/:barcode', asyncHandler(async (req: Request, res: Response) => {
   const orgId = req.orgId!;
   const code = String(req.params.barcode || '').trim();
+  if (!code || code.length > 80 || !/^[A-Za-z0-9._-]+$/.test(code)) {
+    res.status(400).json({ success: false, error: 'Invalid barcode/SKU format.' });
+    return;
+  }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('cloud_products')
     .select('*')
     .eq('org_id', orgId)
-    .or(`barcode.eq.${code},sku.eq.${code}`)
+    .eq('barcode', code)
     .eq('is_active', true)
     .maybeSingle();
+
+  if (!error && !data) {
+    const skuRes = await supabase
+      .from('cloud_products')
+      .select('*')
+      .eq('org_id', orgId)
+      .eq('sku', code)
+      .eq('is_active', true)
+      .maybeSingle();
+    data = skuRes.data;
+    error = skuRes.error;
+  }
 
   if (!error && data) {
     res.json({ success: true, data });
@@ -90,7 +107,7 @@ catalogRouter.get('/barcode/:barcode', async (req: Request, res: Response) => {
     error: `No product found matching barcode ${code}`,
     code: 'BARCODE_NOT_FOUND',
   });
-});
+}));
 
 const productCreateSchema = z.object({
   name: z.string().min(2),
@@ -103,7 +120,7 @@ const productCreateSchema = z.object({
 });
 
 // POST /api/v1/catalog/products
-catalogRouter.post('/products', async (req: Request, res: Response) => {
+catalogRouter.post('/products', asyncHandler(async (req: Request, res: Response) => {
   const orgId = req.orgId!;
   const input = productCreateSchema.parse(req.body);
 
@@ -143,10 +160,10 @@ catalogRouter.post('/products', async (req: Request, res: Response) => {
     data,
     message: 'Product successfully created and synced to cloud.',
   });
-});
+}));
 
 // DELETE /api/v1/catalog/products/:id (soft delete)
-catalogRouter.delete('/products/:id', async (req: Request, res: Response) => {
+catalogRouter.delete('/products/:id', asyncHandler(async (req: Request, res: Response) => {
   const orgId = req.orgId!;
   const id = String(req.params.id);
 
@@ -162,4 +179,4 @@ catalogRouter.delete('/products/:id', async (req: Request, res: Response) => {
   }
 
   res.json({ success: true, message: 'Product deactivated.' });
-});
+}));

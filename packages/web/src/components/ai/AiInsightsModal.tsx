@@ -47,8 +47,8 @@ export function AiInsightsModal({ isOpen, onClose }: AiInsightsModalProps): Reac
             return p.variants.map((v) => ({
               id: v.id,
               name: `${p.name} (${v.variant_name})`,
-              stock_quantity: Number(v.available_stock ?? 0),
-              reorder_level: Number(v.min_stock_alert ?? 10),
+              stock_quantity: Number((Number(v.available_stock ?? 0) / 1000).toFixed(3)),
+              reorder_level: Number((Number(v.min_stock_alert ?? 10000) / 1000).toFixed(3)),
               cost_price_minor: Number(v.purchase_price_minor ?? 0),
               selling_price_minor: Number(v.selling_price_minor ?? 0),
               is_active: v.is_active,

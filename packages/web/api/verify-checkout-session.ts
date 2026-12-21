@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { resolveOfficialPlanPrice } from './_pricing';
+import { applyVercelRateLimit } from './_rateLimit';
 
 function constantTimeMatch(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -10,7 +12,12 @@ function constantTimeMatch(a: string, b: string): boolean {
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   res.setHeader('Content-Type', 'application/json');
+  if (!applyVercelRateLimit(req, res, { keyPrefix: 'checkout_verify', maxRequests: 20, windowMs: 60_000 })) {
+    return;
+  }
   const urlObj = new URL(req.url || '/', 'http://localhost');
+  const queryPlanId = urlObj.searchParams.get('plan_id')?.trim();
+  const queryBillingCycle = urlObj.searchParams.get('billing_cycle')?.trim();
 
   // 1. Safepay Pakistan Tracker Verification
   const tracker = urlObj.searchParams.get('tracker')?.trim();
@@ -60,13 +67,28 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         state === 'COMPLETED' ||
         state === 'SETTLED';
 
-      if (!statusRes.ok || (!isPaid && !sig)) {
+      if (!statusRes.ok || !isPaid) {
         res.statusCode = 200;
         res.end(
           JSON.stringify({
             paid: false,
             paymentStatus: state || 'UNPAID',
             error: 'Safepay payment is not completed yet. OTP will not be sent.',
+          }),
+        );
+        return;
+      }
+
+      const paidAmount = Number(json.data?.amount || 0);
+      const paidCurrency = String(json.data?.currency || 'PKR').toUpperCase();
+      const expectedPlan = resolveOfficialPlanPrice(queryPlanId, queryBillingCycle);
+      if (paidCurrency !== 'PKR' || (expectedPlan && paidAmount < expectedPlan.amountPkr)) {
+        res.statusCode = 400;
+        res.end(
+          JSON.stringify({
+            paid: false,
+            paymentStatus: 'AMOUNT_MISMATCH',
+            error: `Paid amount (${paidCurrency} ${paidAmount}) does not match selected plan requirement.`,
           }),
         );
         return;
@@ -79,8 +101,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           gateway: 'safepay',
           paymentStatus: state || 'PAID',
           paymentRef: tracker,
-          amountTotal: json.data?.amount,
-          currency: json.data?.currency || 'PKR',
+          amountTotal: paidAmount,
+          currency: paidCurrency,
         }),
       );
       return;
@@ -117,6 +139,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       subscription?: string;
       amount_total?: number;
       currency?: string;
+      metadata?: { plan_id?: string; billing_cycle?: string };
       error?: { message?: string };
     };
     if (!stripeRes.ok) {
@@ -126,6 +149,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     const isPaid = session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
+    const expectedPlan = resolveOfficialPlanPrice(
+      session.metadata?.plan_id || queryPlanId,
+      session.metadata?.billing_cycle || queryBillingCycle,
+    );
+    const paidPaisa = Number(session.amount_total || 0);
+    const paidCurrency = String(session.currency || '').toLowerCase();
+
+    if (isPaid && expectedPlan && (paidCurrency !== 'pkr' || paidPaisa < expectedPlan.amountPkr * 100)) {
+      res.statusCode = 400;
+      res.end(
+        JSON.stringify({
+          paid: false,
+          paymentStatus: 'AMOUNT_MISMATCH',
+          error: 'Paid Stripe amount does not match the selected subscription plan price.',
+        }),
+      );
+      return;
+    }
     res.statusCode = 200;
     res.end(
       JSON.stringify({

@@ -317,10 +317,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return true;
       }
 
-      // Fallback: Verify against unified cloud backend role-login if online
-      if (input.orgName && input.role) {
+      // Fallback: Verify against unified cloud backend role-login if configured
+      const apiBase = (import.meta.env.VITE_API_URL || '').trim();
+      if (input.orgName && input.role && apiBase) {
         try {
-          const cloudRes = await fetch('http://localhost:3001/api/v1/auth/role-login', {
+          const cloudRes = await fetch(`${apiBase}/api/v1/auth/role-login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

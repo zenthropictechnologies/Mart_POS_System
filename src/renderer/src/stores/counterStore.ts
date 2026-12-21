@@ -108,8 +108,13 @@ export const useCounterStore = create<CounterState>((set, get) => {
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
         return;
       }
+      const wsBase = (import.meta.env.VITE_WS_URL || '').trim().replace(/\/$/, '');
+      if (!wsBase) {
+        set({ wsConnected: false });
+        return;
+      }
       try {
-        const wsUrl = `ws://localhost:3001/ws/counters?org_id=${encodeURIComponent(orgId)}&counter_id=${encodeURIComponent(activeCounterId)}`;
+        const wsUrl = `${wsBase}/ws/counters?org_id=${encodeURIComponent(orgId)}&counter_id=${encodeURIComponent(activeCounterId)}`;
         const ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
@@ -196,7 +201,12 @@ export const useCounterStore = create<CounterState>((set, get) => {
           }
         }
 
-        const res = await fetch('http://localhost:3001/api/v1/sync/push', {
+        const apiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
+        if (!apiBase) {
+          set({ syncStatus: 'offline' });
+          return;
+        }
+        const res = await fetch(`${apiBase}/api/v1/sync/push`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

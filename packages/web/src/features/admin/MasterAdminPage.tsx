@@ -52,15 +52,16 @@ export function MasterAdminPage(): React.JSX.Element {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [issuedKey, setIssuedKey] = useState<{ orgName: string; key: string } | null>(null);
 
-  const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
+  const apiBase = (ENV_CONFIG.apiUrl || '').trim();
 
   const loadOrganizations = async (): Promise<void> => {
     setLoading(true);
     setActionMsg(null);
 
-    // 1. Try Unified Backend Server (/api/v1/master-admin/organizations)
-    try {
-      const res = await fetch(`${apiBase}/api/v1/master-admin/organizations`);
+    // 1. Try Unified Backend Server (/api/v1/master-admin/organizations) if configured
+    if (apiBase) {
+      try {
+        const res = await fetch(`${apiBase}/api/v1/master-admin/organizations`);
       if (res.ok) {
         const json = (await res.json()) as {
           success: boolean;
@@ -76,6 +77,7 @@ export function MasterAdminPage(): React.JSX.Element {
       }
     } catch {
       // Backend server offline — fallback to direct Supabase query
+    }
     }
 
     // 2. Try direct Supabase query

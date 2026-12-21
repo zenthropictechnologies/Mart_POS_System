@@ -133,8 +133,9 @@ export async function printReceiptElement(
 `;
 
   try {
-    if (window.martpos?.hardware?.printSilent) {
-      const res = await window.martpos.hardware.printSilent({
+    const martposBridge = (window as unknown as { martpos?: Window['martpos'] }).martpos;
+    if (martposBridge?.hardware.printSilent) {
+      const res = await martposBridge.hardware.printSilent({
         html: standaloneHtml,
         printerType: options?.printerType || 'receipt',
         printerName: options?.printerName,

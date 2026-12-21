@@ -1,5 +1,5 @@
 import { type ElementType, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_NAME, NAV_SECTIONS } from '@shared/constants/app';
 import { Tooltip } from '@renderer/components/ui/Tooltip';
 import { useAuthStore } from '@renderer/stores/authStore';
@@ -54,6 +54,8 @@ interface SidebarProps {
 
 export function Sidebar({ isCollapsed, onToggle }: SidebarProps): React.JSX.Element {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
   const { canAccessModule, currentUser } = useAuthStore();
   const { settings } = useSettingsStore();
 
@@ -117,25 +119,28 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps): React.JSX.Elem
             )}
             {section.items.map((item) => {
               const Icon = iconMap[item.iconName] ?? LayoutDashboard;
+              const isActive =
+                item.path === '/'
+                  ? location.pathname === '/'
+                  : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
 
               const navLink = (
-                <NavLink
+                <button
                   key={item.id}
-                  to={item.path}
-                  className={({ isActive }) =>
-                    `group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-xs font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 ${
-                      isActive
-                        ? 'bg-brand-600 text-white shadow-xs'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                    } ${isCollapsed ? 'justify-center px-0' : ''}`
-                  }
+                  type="button"
+                  onClick={() => navigate(item.path)}
+                  className={`group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 ${
+                    isActive
+                      ? 'bg-brand-600 text-white shadow-xs'
+                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  } ${isCollapsed ? 'justify-center px-0' : ''}`}
                 >
                   <Icon
                     className="h-4 w-4 shrink-0 transition-transform group-hover:scale-105"
                     aria-hidden="true"
                   />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
-                </NavLink>
+                </button>
               );
 
               if (isCollapsed) {

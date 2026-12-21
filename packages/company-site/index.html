@@ -707,6 +707,13 @@
       st.style.color = '#059669';
 
       if (supportMode === 'comp') {
+        const lastSubmit = Number(localStorage.getItem('zent_last_comp_ts') || '0');
+        if (Date.now() - lastSubmit < 30000) {
+          st.style.color = '#d97706';
+          st.textContent = 'Please wait 30 seconds before submitting another complaint.';
+          st.style.display = 'block';
+          return;
+        }
         try {
           await fetch(`${SITE_SB_URL}/rest/v1/complaints`, {
             method: 'POST',
@@ -722,6 +729,7 @@
               status: 'OPEN'
             })
           });
+          localStorage.setItem('zent_last_comp_ts', String(Date.now()));
           st.textContent = `Your complaint has been successfully registered. Our team will contact you at ${email} (${fullPhone}) within 24–48 hours.`;
         } catch {
           st.textContent = 'Could not submit right now. Please email zenthropic.noreply@gmail.com.';
@@ -765,7 +773,7 @@
       const drawer = document.getElementById('ai-drawer');
       drawer.classList.add('open');
       if (productContext) {
-        appendAiMsg('bot', `You selected <strong>${productContext}</strong>. Ask me anything about its features, pricing, deployment (Desktop/Web), or how to start a free trial!`);
+        appendAiMsg('bot', `You selected <strong>${escSiteHtml(productContext)}</strong>. Ask me anything about its features, pricing, deployment (Desktop/Web), or how to start a free trial!`);
       }
     }
     function closeAiChat() {

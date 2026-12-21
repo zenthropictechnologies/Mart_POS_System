@@ -58,6 +58,15 @@ licensingRouter.post('/activate-key', async (req: Request, res: Response) => {
     return;
   }
 
+  if (req.orgId && check.payload.orgId !== req.orgId) {
+    res.status(403).json({
+      success: false,
+      error: 'Forbidden: license key belongs to a different organization.',
+      code: 'LICENSE_ORG_MISMATCH',
+    });
+    return;
+  }
+
   // Sync subscription state in Supabase
   await supabase
     .from('subscriptions')

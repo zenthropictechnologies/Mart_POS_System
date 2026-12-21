@@ -224,6 +224,8 @@ export function hasLocalBusinessData(explicitOrgId?: string): boolean {
   return false;
 }
 
+const lastSnapshotSyncByOrg = new Map<string, number>();
+
 export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
@@ -234,6 +236,11 @@ export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<vo
       : {};
     const orgId = explicitOrgId || parsedUser.orgId || '';
     if (!UUID_REGEX.test(orgId)) return;
+
+    // Throttle cloud snapshot uploads to at most once every 5s per org under burst load
+    const nowMs = Date.now();
+    const lastSync = lastSnapshotSyncByOrg.get(orgId) || 0;
+    if (nowMs - lastSync < 5000) return;
 
     // Never overwrite cloud snapshot from an empty browser!
     if (!hasLocalBusinessData(orgId)) return;
@@ -252,16 +259,36 @@ export async function syncOrgSnapshotToCloud(explicitOrgId?: string): Promise<vo
     }
     if (Object.keys(tables).length === 0) return;
 
+    let serialized = JSON.stringify({
+      updated_at: new Date().toISOString(),
+      tables,
+    });
+
+    // Cap snapshot payload size (~1.5 MB) by trimming non-critical log/history tails if needed
+    if (serialized.length > 1_500_000) {
+      if (Array.isArray(tables.audit_logs)) {
+        tables.audit_logs = (tables.audit_logs as unknown[]).slice(0, 100);
+      }
+      if (Array.isArray(tables.notifications)) {
+        tables.notifications = (tables.notifications as unknown[]).slice(0, 50);
+      }
+      if (Array.isArray(tables.stock_movements)) {
+        tables.stock_movements = (tables.stock_movements as unknown[]).slice(0, 500);
+      }
+      serialized = JSON.stringify({
+        updated_at: new Date().toISOString(),
+        tables,
+      });
+    }
+
+    lastSnapshotSyncByOrg.set(orgId, nowMs);
     await sb.from('audit_logs').insert({
       org_id: orgId,
       org_name: parsedUser.storeName || 'Organization',
       actor: parsedUser.username || 'system',
       actor_role: parsedUser.role || 'admin',
       action: 'WEB_ORG_SNAPSHOT',
-      details: JSON.stringify({
-        updated_at: new Date().toISOString(),
-        tables,
-      }),
+      details: serialized,
       client_type: 'web',
     });
 
@@ -333,16 +360,36 @@ export async function hydrateOrgSnapshotFromCloud(orgId: string): Promise<boolea
 }
 
 function setStored<T>(subKey: string, value: T): void {
+  const targetKey = getStorageKey(subKey);
+  const serialized = JSON.stringify(value);
   try {
-    localStorage.setItem(getStorageKey(subKey), JSON.stringify(value));
-    if (SYNCABLE_KEYS.has(subKey)) {
-      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
-      cloudSyncTimer = setTimeout(() => {
-        void syncOrgSnapshotToCloud();
-      }, 1500);
-    }
+    localStorage.setItem(targetKey, serialized);
   } catch {
-    // Ignore storage quota errors in test/sandbox
+    // Prune non-critical logs on localStorage QuotaExceededError and retry once
+    try {
+      for (const [pruneKey, keep] of [
+        ['audit_logs', 100],
+        ['notifications', 30],
+      ] as const) {
+        const k = getStorageKey(pruneKey);
+        const raw = localStorage.getItem(k);
+        if (raw) {
+          const arr = JSON.parse(raw) as unknown[];
+          if (Array.isArray(arr) && arr.length > keep) {
+            localStorage.setItem(k, JSON.stringify(arr.slice(0, keep)));
+          }
+        }
+      }
+      localStorage.setItem(targetKey, serialized);
+    } catch {
+      // Ignore storage quota errors in restricted sandboxes
+    }
+  }
+  if (SYNCABLE_KEYS.has(subKey)) {
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => {
+      void syncOrgSnapshotToCloud();
+    }, 1500);
   }
 }
 
@@ -2907,9 +2954,9 @@ export function initMartposWebAdapter(): MartposApi {
           (typeof settingsObj['store.name'] === 'string' ? settingsObj['store.name'].trim() : '');
 
         if (typeof parsed.backupSig === 'string' && parsed.backupSig) {
-          const { computeHmacSha256Hex } = await import('@shared/utils/security');
+          const { computeHmacSha256Hex, BACKUP_INTEGRITY_KEY } = await import('@shared/utils/security');
           const sigPayload = `${backupOrgId}|${backupOrgScope}|${String(parsed.exportedAt || '')}`;
-          const expectedSig = await computeHmacSha256Hex(sigPayload);
+          const expectedSig = await computeHmacSha256Hex(sigPayload, BACKUP_INTEGRITY_KEY);
           if (expectedSig !== parsed.backupSig) {
             return {
               ok: false,
@@ -2966,8 +3013,11 @@ export function initMartposWebAdapter(): MartposApi {
           else if (val && typeof val === 'object') recordsCount += Object.keys(val).length;
         }
         const exportedAt = new Date().toISOString();
-        const { computeHmacSha256Hex } = await import('@shared/utils/security');
-        const backupSig = await computeHmacSha256Hex(`${active.orgId}|${active.orgScope}|${exportedAt}`);
+        const { computeHmacSha256Hex, BACKUP_INTEGRITY_KEY } = await import('@shared/utils/security');
+        const backupSig = await computeHmacSha256Hex(
+          `${active.orgId}|${active.orgScope}|${exportedAt}`,
+          BACKUP_INTEGRITY_KEY,
+        );
         const payload = {
           app: 'MARTPOS',
           version: '2.0.0-web',

@@ -81,7 +81,7 @@ export function analyzeStoreInventoryML(products: AiProductInput[]): AiInventory
 }
 
 function isRomanUrduQuery(text: string): boolean {
-  return /\b(kya|kaise|kitne|kitna|hain|hai|kaun|dikhao|baray|chahiye|batao|karna|kro|do|zyada|kam|khatam)\b/i.test(
+  return /\b(kya|kaise|kitne|kitna|hain|hai|kaun|dikhao|baray|chahiye|batao|karna|kro|do|zyada|kam|khatam|sikhao|chala|chalana|poora|pura|sab|samjhao|madad|banao|lagao)\b/i.test(
     text,
   );
 }
@@ -106,6 +106,101 @@ export function answerMartPosAiQuestion(
 ): string {
   const q = question.toLowerCase();
   const ur = isRomanUrduQuery(q);
+
+  if (
+    q.includes('sikhao') ||
+    q.includes('guide') ||
+    q.includes('how to use') ||
+    q.includes('tutorial') ||
+    q.includes('chalana') ||
+    q.includes('poora software') ||
+    q.includes('pura software') ||
+    q.includes('samjhao') ||
+    q.includes('workflow') ||
+    q.includes('help') ||
+    q.includes('madad')
+  ) {
+    return ur
+      ? `${storeName} — MartPOS Complete Software Guide (Step-by-Step):\n` +
+          `1. Dashboard: Rozana ki Sales, Profit, Low-Stock Alerts aur AI Copilot yahan dekhein.\n` +
+          `2. Products & Barcodes: Products me item + variants (cost/selling price, min stock alert) add karein, aur Barcode Labels se 50x25mm stickers print karein.\n` +
+          `3. Purchases & Suppliers: Supplier add kar ke Purchase Order (PO) banayein — stock automatic inventory me barh jayega aur supplier payable ledger update hoga.\n` +
+          `4. POS / Billing: Barcode scan karein (ya Add Manual use karein), Hold Bill se customer hold karein, discount lagayein, aur Cash/Card/Split/Khata payment complete kar ke 80mm thermal receipt print karein.\n` +
+          `5. Customers / Khata: Udhar wale customers ki credit limit aur recovery installments track karein.\n` +
+          `6. Returns & Exchanges: Invoice search kar ke partial/full return ya item exchange process karein (proportional bill discount automatic adjust hota hai).\n` +
+          `7. Cash Management & Expenses: Har shift start par Opening Cash dein, daily expenses record karein, aur shift end par Closing Cash + Z-Report verify karein.\n` +
+          `8. Reports & Audit Trail: 7 Financial Reports (Sales, Purchases, Inventory Valuation, Stock Movements, Payables, Khata, Profit) CSV/Print export karein.\n` +
+          `9. Users, Backup & License: Users & Roles se Cashier/Manager/Finance ke screen permissions aur counter limit set karein; Settings se .db/.json Backup & License manage karein.`
+      : `${storeName} — Complete MartPOS Operational Guide:\n` +
+          `1. Dashboard: Monitor live daily/monthly sales, gross profit, low-stock alerts, and open the AI Business Copilot.\n` +
+          `2. Products & Barcode Labels: Create products with variants, cost/selling prices, and low-stock thresholds; print 50x25mm barcode stickers from Barcode Labels.\n` +
+          `3. Suppliers & Purchases: Record supplier POs to auto-increment inventory stock lots and update supplier payables.\n` +
+          `4. POS / Billing: Scan barcodes or add items manually, hold/resume bills, apply item or bill discounts, accept Cash/Card/Split/Khata payments, and print 80mm receipts.\n` +
+          `5. Customers / Khata: Manage customer credit limits and record installment recoveries.\n` +
+          `6. Returns & Exchanges: Process full/partial returns or exchanges with automatic proportional bill-discount math.\n` +
+          `7. Cash Shifts & Expenses: Open/close cash register shifts, log store expenses, and reconcile expected vs counted cash.\n` +
+          `8. Reports & Audit Trail: Export 7 financial & inventory reports (CSV/HTML) and review every user action in Audit Trail.\n` +
+          `9. Users, Backup & Licensing: Configure 4 RBAC roles with live screen permissions, export org-bound backups, and manage licenses in Settings.`;
+  }
+
+  if (
+    q.includes('pos') ||
+    q.includes('bill') ||
+    q.includes('checkout') ||
+    q.includes('scan') ||
+    q.includes('hold') ||
+    q.includes('receipt') ||
+    q.includes('sticker') ||
+    q.includes('barcode')
+  ) {
+    return ur
+      ? `POS Billing & Barcode Guide (${storeName}):\n` +
+          `• Fast Scan: POS screen par barcode scan karein (ya naam search karein). Out-of-stock item ke liye "Add Manual" use karein.\n` +
+          `• Hold Bill: Agar customer aur saman lene jaye to "Hold Bill" dabayein aur baad me resume karein.\n` +
+          `• Payment: Cash, Card, Split Payment, ya Customer Khata select karein — invoice INV-YYYYMMDD... number automatic generate hoga.\n` +
+          `• Barcode Stickers: Left menu > "Barcode Labels" me product select kar ke 50x25mm thermal sticker queue print karein.`
+      : `POS Billing & Barcode Workflow (${storeName}):\n` +
+          `• Scan & Cart: Scan any primary/secondary barcode or search by name. Use "Add Manual" for override items.\n` +
+          `• Hold & Resume: Park active carts with "Hold Bill" and serve the next customer without losing items.\n` +
+          `• Checkout: Apply item/bill discounts and complete Cash, Card, Split, or Khata tenders with instant 80mm thermal printing.\n` +
+          `• Barcode Labels: Queue and print 50x25mm thermal stickers directly from the Barcode Labels module.`;
+  }
+
+  if (
+    q.includes('cash') ||
+    q.includes('shift') ||
+    q.includes('drawer') ||
+    q.includes('khata') ||
+    q.includes('receivable') ||
+    q.includes('payable') ||
+    q.includes('supplier') ||
+    q.includes('udhar') ||
+    q.includes('return') ||
+    q.includes('exchange')
+  ) {
+    if (telemetry && (q.includes('khata') || q.includes('receivable') || q.includes('payable') || q.includes('udhar') || q.includes('return'))) {
+      return ur
+        ? `${storeName} — Khata & Payables Summary:\n• Customer Receivables (Lena): PKR ${telemetry.receivablesPkr.toLocaleString()}\n• Supplier Payables (Dena): PKR ${telemetry.payablesPkr.toLocaleString()}\n• Monthly Returns: PKR ${telemetry.monthReturnsPkr.toLocaleString()}\n\nGuide: Customers/Khata me ja kar customer ka credit limit set karein aur "Collect Payment" se qist (installment) receive karein. Returns & Exchanges se invoice number par return ya exchange karein.`
+        : `${storeName} — Khata & Payables Briefing:\n• Customer Receivables: PKR ${telemetry.receivablesPkr.toLocaleString()}\n• Supplier Payables: PKR ${telemetry.payablesPkr.toLocaleString()}\n• Returns This Month: PKR ${telemetry.monthReturnsPkr.toLocaleString()}\n\nWorkflow: Set customer credit limits & collect installments under Customers/Khata, or process invoice-linked returns/exchanges under Returns.`;
+    }
+    return ur
+      ? `Cash Shift, Khata & Returns Guide (${storeName}):\n• Cash Management: Din shuru karne se pehle Shift Open karein (Opening Float), din me Cash In/Out aur Expenses darj karein, aur raat ko Shift Close par expected vs actual cash match karein.\n• Returns & Exchanges: Returns page par invoice select karein — resalable items stock me wapas add ho jate hain aur damaged items alag track hote hain.`
+      : `Cash Shift, Khata & Returns Workflow (${storeName}):\n• Cash Management: Open a shift before billing, log Cash In/Out & Expenses during the day, and reconcile Closing Cash at shift end.\n• Returns & Exchanges: Select any invoice to return resalable/damaged items or exchange for replacement items with exact price-difference math.`;
+  }
+
+  if (
+    q.includes('backup') ||
+    q.includes('restore') ||
+    q.includes('user') ||
+    q.includes('role') ||
+    q.includes('permission') ||
+    q.includes('license') ||
+    q.includes('setting')
+  ) {
+    return ur
+      ? `Users, Backup & License Guide (${storeName}):\n• Users & Roles: Admin yahan se Manager, Cashier, aur Finance accounts bana sakta hai, har user ki screens (permissions) control kar sakta hai, aur Cashier ko specific Counter par bind kar sakta hai.\n• Backup & Restore (Settings): Apne store ka complete .db / .json backup export karein. Security rule: kisi aur organization ka backup restore nahi ho sakta (org-bound).\n• License: Settings > Software License se apna active plan, counter limit, aur renewal manage karein.`
+      : `Users, Backup & Licensing Guide (${storeName}):\n• Users & Roles: Create Manager, Cashier, and Finance accounts, toggle screen-level permissions (live-enforced), and bind Cashiers to specific counters.\n• Backup & Restore (Settings): Export/restore .db SQLite or JSON snapshots. Cross-organization restores are strictly blocked.\n• Software License: View active plan, counter limits, and renew or activate signed license keys under Settings.`;
+  }
 
   if (q.includes('sale') || q.includes('today') || q.includes('month') || q.includes('revenue') || q.includes('profit') || q.includes('expense')) {
     const potentialProfit = report.totalRetailValuePkr - report.totalInventoryCostPkr;
@@ -173,8 +268,8 @@ export function answerMartPosAiQuestion(
   }
 
   return ur
-    ? `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Low stock items kaun se hain?"\n• "Reorder suggestions do"\n• "Slow moving stock dikhao"\n• "Inventory value aur profit summary do"\n• "MartPOS packages aur pricing batao"`
-    : `I am MartPOS AI for ${storeName}. You can ask me in English or Roman Urdu about:\n• Which items are low in stock or need reordering?\n• Which slow-moving items are tying up capital?\n• What is my total inventory value and projected profit margin?\n• MartPOS packages, counter limits, and pricing?`;
+    ? `Main MartPOS AI hoon (${storeName}). Aap mujh se pooch sakte hain:\n• "Mujhe poora software chalana sikhao"\n• "Low stock items kaun se hain?"\n• "Aaj ki sales aur profit batao"\n• "POS billing, Khata, Returns, Backup ya Roles kaise use karein?"\n• "MartPOS packages aur pricing batao"`
+    : `I am MartPOS AI for ${storeName}. You can ask me in English or Roman Urdu about:\n• "Teach me how to use the whole MartPOS software"\n• "Which items are low in stock or need reordering?"\n• "Today's sales, profit, Khata receivables & expenses"\n• "How to use POS billing, Barcodes, Returns, Cash Shifts, Backup or User Roles"\n• "MartPOS packages, counter limits, and pricing"`;
 }
 
 export function answerMartPosSalesAiQuestion(question: string): string {

@@ -455,7 +455,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   completeSale: async (payments: PaymentInput[], notes?: string, customerId?: number) => {
-    if (!window.martpos) return null;
+    if (!window.martpos || get().isProcessingSale) return null;
     const items = get().items;
     if (items.length === 0) {
       showToast('error', 'Cart is empty');

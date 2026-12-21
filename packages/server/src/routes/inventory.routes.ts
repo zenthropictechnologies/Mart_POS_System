@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { supabase } from '../lib/supabaseClient.js';
+import { asyncHandler, withOrgLock } from '../lib/asyncHandler.js';
 
 export const inventoryRouter = Router();
 
@@ -46,24 +47,26 @@ const adjustSchema = z.object({
   note: z.string().optional(),
 });
 
-inventoryRouter.post('/adjustments', async (req: Request, res: Response) => {
+inventoryRouter.post('/adjustments', asyncHandler(async (req: Request, res: Response) => {
   const orgId = req.orgId!;
   const data = adjustSchema.parse(req.body);
 
-  const { data: prod } = await supabase
-    .from('cloud_products')
-    .select('id, stock_quantity')
-    .eq('org_id', orgId)
-    .eq('id', String(data.productId))
-    .maybeSingle();
-
-  if (prod) {
-    const newStock = Math.max(0, (prod.stock_quantity || 0) + data.quantity);
-    await supabase
+  await withOrgLock(orgId, async () => {
+    const { data: prod } = await supabase
       .from('cloud_products')
-      .update({ stock_quantity: newStock, updated_at: new Date().toISOString() })
-      .eq('id', prod.id);
-  }
+      .select('id, stock_quantity')
+      .eq('org_id', orgId)
+      .eq('id', String(data.productId))
+      .maybeSingle();
+
+    if (prod) {
+      const newStock = Math.max(0, (prod.stock_quantity || 0) + data.quantity);
+      await supabase
+        .from('cloud_products')
+        .update({ stock_quantity: newStock, updated_at: new Date().toISOString() })
+        .eq('id', prod.id);
+    }
+  });
 
   await supabase.from('sync_log').insert({
     org_id: orgId,
@@ -84,4 +87,4 @@ inventoryRouter.post('/adjustments', async (req: Request, res: Response) => {
     },
     message: 'Stock movement recorded in audit ledger.',
   });
-});
+}));

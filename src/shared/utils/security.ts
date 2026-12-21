@@ -77,7 +77,7 @@ export function escapeHtml(input: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-const LICENSE_SIGNING_SECRET = 'ZENTHROPIC_MARTPOS_HMAC_2026_HYD_PK_V3';
+export const BACKUP_INTEGRITY_KEY = 'MARTPOS_BACKUP_INTEGRITY_2026';
 
 function toHex(buf: ArrayBuffer): string {
   return Array.from(new Uint8Array(buf))
@@ -85,7 +85,7 @@ function toHex(buf: ArrayBuffer): string {
     .join('');
 }
 
-export async function computeHmacSha256Hex(message: string, secret = LICENSE_SIGNING_SECRET): Promise<string> {
+export async function computeHmacSha256Hex(message: string, secret: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -96,27 +96,6 @@ export async function computeHmacSha256Hex(message: string, secret = LICENSE_SIG
   );
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
   return toHex(sig);
-}
-
-export async function signEnterpriseLicensePayload(payload: Record<string, unknown>): Promise<string> {
-  const payloadB64 = btoa(JSON.stringify(payload));
-  const sig = await computeHmacSha256Hex(payloadB64);
-  return `ZENT.${payloadB64}.${sig}`;
-}
-
-export async function verifyEnterpriseLicenseSignature(licenseKey: string): Promise<boolean> {
-  const parts = licenseKey.trim().split('.');
-  if (parts.length !== 3 || parts[0] !== 'ZENT') return false;
-  const payloadB64 = parts[1] || '';
-  const sig = parts[2] || '';
-  if (!/^[a-f0-9]{64}$/i.test(sig)) return false;
-  const expected = await computeHmacSha256Hex(payloadB64);
-  if (expected.length !== sig.length) return false;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) {
-    diff |= expected.charCodeAt(i) ^ sig.toLowerCase().charCodeAt(i);
-  }
-  return diff === 0;
 }
 
 /** Salted PBKDF2-SHA256 password hashing for Web staff credentials */

@@ -163,11 +163,20 @@ export function LoginPage({ onBack }: LoginPageProps = {}): React.JSX.Element {
     if (safepayTracker || stripeSessionId) {
       setRegStep('payment');
       setPaymentProcessing(true);
+      const savedPlanMeta = savedRaw
+        ? (JSON.parse(savedRaw) as { selectedPlan?: string; billingCycle?: string })
+        : {};
+      const planIdParam = params.get('plan_id') || savedPlanMeta.selectedPlan || '';
+      const cycleParam = params.get('billing_cycle') || savedPlanMeta.billingCycle || '';
+      const planQuery =
+        planIdParam
+          ? `&plan_id=${encodeURIComponent(planIdParam)}&billing_cycle=${encodeURIComponent(cycleParam)}`
+          : '';
       const verifyUrl = safepayTracker
         ? `/api/verify-checkout-session?tracker=${encodeURIComponent(safepayTracker)}${
             safepaySig ? `&sig=${encodeURIComponent(safepaySig)}` : ''
-          }`
-        : `/api/verify-checkout-session?session_id=${encodeURIComponent(stripeSessionId!)}`;
+          }${planQuery}`
+        : `/api/verify-checkout-session?session_id=${encodeURIComponent(stripeSessionId!)}${planQuery}`;
       void fetch(verifyUrl)
         .then(async (r) => {
           const data = (await r.json()) as { paid?: boolean; paymentRef?: string; error?: string };

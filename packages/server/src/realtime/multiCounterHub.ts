@@ -1,6 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage, Server } from 'http';
 import { URL } from 'url';
+import { verifySessionToken } from '../lib/sessionToken.js';
 
 export interface CounterClient {
   ws: WebSocket;
@@ -30,8 +31,22 @@ export class MultiCounterHub {
   private setupListeners(): void {
     this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       const parsedUrl = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
-      const orgId = parsedUrl.searchParams.get('org_id') || 'default-org';
-      const counterId = parsedUrl.searchParams.get('counter_id') || 'counter-1';
+      const token = parsedUrl.searchParams.get('token') || '';
+      const claims = token ? verifySessionToken(token) : null;
+
+      if (!claims && process.env.ALLOW_UNAUTH_WS !== 'true') {
+        ws.close(4001, 'Unauthorized: valid session token required for WebSocket mesh');
+        return;
+      }
+
+      const requestedOrgId = parsedUrl.searchParams.get('org_id') || '';
+      if (claims && requestedOrgId && requestedOrgId !== claims.orgId) {
+        ws.close(4003, 'Forbidden: organization mismatch');
+        return;
+      }
+
+      const orgId = claims?.orgId || requestedOrgId || 'default-org';
+      const counterId = parsedUrl.searchParams.get('counter_id') || claims?.counterId || 'counter-1';
 
       const client: CounterClient = {
         ws,

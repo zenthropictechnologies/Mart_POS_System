@@ -15,6 +15,7 @@ export function initDatabase(): void {
   sqliteClient.pragma('journal_mode = WAL');
   sqliteClient.pragma('foreign_keys = ON');
   sqliteClient.pragma('synchronous = NORMAL');
+  sqliteClient.pragma('busy_timeout = 5000');
 
   dbInstance = drizzle(sqliteClient, { schema });
 }
@@ -56,5 +57,6 @@ export function reopenDatabase(customDbPath?: string): void {
   sqliteClient.pragma('journal_mode = WAL');
   sqliteClient.pragma('foreign_keys = ON');
   sqliteClient.pragma('synchronous = NORMAL');
+  sqliteClient.pragma('busy_timeout = 5000');
   dbInstance = drizzle(sqliteClient, { schema });
 }

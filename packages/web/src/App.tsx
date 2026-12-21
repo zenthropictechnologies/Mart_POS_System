@@ -255,7 +255,7 @@ export default function App(): React.JSX.Element {
             )
           ) : (
             <LicenseGate>
-              <MemoryRouter>
+              <MemoryRouter initialEntries={[typeof window !== 'undefined' ? window.location.pathname || '/' : '/']}>
                 <AppShell appInfo={appInfo}>
                   <AppRoutes />
                 </AppShell>

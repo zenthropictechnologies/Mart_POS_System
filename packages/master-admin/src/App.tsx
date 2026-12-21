@@ -131,8 +131,7 @@ interface ComplaintRow {
   created_at: string;
 }
 
-const ADMIN_USER = import.meta.env.VITE_MASTER_ADMIN_USER || 'mubeen.admin';
-const ADMIN_PASSKEY = import.meta.env.VITE_MASTER_ADMIN_KEY || 'Zenthropic@2026';
+const MASTER_DEFAULT_ACTOR = 'mubeen.admin';
 
 const PRODUCT_CATALOG = [
   { slug: 'mart_pos', name: 'MartPOS — Retail & Mart', status: 'LIVE (PRD + UAT)' },
@@ -170,9 +169,11 @@ function randomCaptchaCode(): string {
 }
 
 export function App(): React.JSX.Element {
-  const [sessionUser, setSessionUser] = useState<string | null>(() =>
-    sessionStorage.getItem('zent_master_user'),
-  );
+  const [sessionUser, setSessionUser] = useState<string | null>(() => {
+    const u = sessionStorage.getItem('zent_master_user');
+    const t = sessionStorage.getItem('zent_master_token');
+    return u && t ? u : null;
+  });
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [captchaTarget, setCaptchaTarget] = useState(() => randomCaptchaCode());
@@ -252,7 +253,7 @@ export function App(): React.JSX.Element {
   const [actionDays, setActionDays] = useState<number>(30);
 
   const isLight = theme === 'light';
-  const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+  const apiBase = (import.meta.env.VITE_API_URL || '').trim();
 
   const recordAudit = async (
     action: string,
@@ -262,7 +263,7 @@ export function App(): React.JSX.Element {
   ): Promise<void> => {
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
-    const actor = sessionUser || loginUser || ADMIN_USER;
+    const actor = sessionUser || loginUser || MASTER_DEFAULT_ACTOR;
     await sb.from('audit_logs').insert({
       org_id: orgId ?? null,
       org_name: orgName,
@@ -397,7 +398,25 @@ export function App(): React.JSX.Element {
     }
   }, [sessionUser, env]);
 
-  const handleLogin = (e: React.FormEvent): void => {
+  useEffect(() => {
+    const token = sessionStorage.getItem('zent_master_token');
+    if (!sessionUser || !token) return;
+    void fetch('/api/master-login', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => {
+        if (r.status === 401) {
+          sessionStorage.removeItem('zent_master_user');
+          sessionStorage.removeItem('zent_master_token');
+          setSessionUser(null);
+        }
+      })
+      .catch(() => {
+        // Offline / local dev fallback
+      });
+  }, [sessionUser]);
+
+  const handleLogin = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     setAuthError(null);
     if (captchaInput.trim().toLowerCase() !== captchaTarget.toLowerCase()) {
@@ -406,14 +425,32 @@ export function App(): React.JSX.Element {
       setCaptchaInput('');
       return;
     }
-    const cleanUser = loginUser.trim().toLowerCase();
-    if ((cleanUser === ADMIN_USER.toLowerCase() || cleanUser === 'admin') && loginPass === ADMIN_PASSKEY) {
-      sessionStorage.setItem('zent_master_user', loginUser.trim());
-      if (rememberMe) localStorage.setItem('zent_master_remember_user', loginUser.trim());
-      setSessionUser(loginUser.trim());
+
+    try {
+      const resp = await fetch('/api/master-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: loginUser.trim(),
+          password: loginPass,
+        }),
+      });
+      const data = (await resp.json()) as { ok?: boolean; user?: string; token?: string; error?: string };
+      if (!resp.ok || !data.ok || !data.token) {
+        setAuthError(data.error || 'Invalid User Name or Password.');
+        setCaptchaTarget(randomCaptchaCode());
+        setCaptchaInput('');
+        return;
+      }
+
+      const resolvedUser = data.user || loginUser.trim();
+      sessionStorage.setItem('zent_master_user', resolvedUser);
+      sessionStorage.setItem('zent_master_token', data.token);
+      if (rememberMe) localStorage.setItem('zent_master_remember_user', resolvedUser);
+      setSessionUser(resolvedUser);
       void recordAudit('ADMIN_LOGIN', 'Master Console', `Logged in (${env.toUpperCase()})`);
-    } else {
-      setAuthError('Invalid User Name or Password.');
+    } catch {
+      setAuthError('Authentication server unreachable. Please try again.');
       setCaptchaTarget(randomCaptchaCode());
       setCaptchaInput('');
     }
@@ -499,14 +536,29 @@ export function App(): React.JSX.Element {
       // Fallback
     }
     const expiresIso = new Date(Date.now() + days * 86400000).toISOString();
-    const { signEnterpriseLicensePayload } = await import('../../../src/shared/utils/security');
-    const key = await signEnterpriseLicensePayload({
-      orgId: mart.orgId,
-      plan: mart.plan,
-      maxCounters: mart.maxCounters,
-      machineCode: machine || undefined,
-      expiresAt: expiresIso,
+    const token = sessionStorage.getItem('zent_master_token') || '';
+    const signRes = await fetch('/api/sign-license', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        payload: {
+          orgId: mart.orgId,
+          plan: mart.plan,
+          maxCounters: mart.maxCounters,
+          machineCode: machine || undefined,
+          expiresAt: expiresIso,
+        },
+      }),
     });
+    const signData = (await signRes.json()) as { licenseKey?: string; error?: string };
+    if (!signRes.ok || !signData.licenseKey) {
+      setMessage(signData.error || 'Failed to sign enterprise license key.');
+      return;
+    }
+    const key = signData.licenseKey;
     const cfg = ENVS[env];
     const sb = createClient(cfg.url, cfg.anon);
     await sb.from('subscriptions').upsert(
@@ -556,13 +608,28 @@ export function App(): React.JSX.Element {
 
     let issuedLicense: string | null = null;
     if (plan !== 'free_trial') {
-      const { signEnterpriseLicensePayload } = await import('../../../src/shared/utils/security');
-      issuedLicense = await signEnterpriseLicensePayload({
-        orgId: mart.orgId,
-        plan,
-        maxCounters,
-        expiresAt: expiresIso,
+      const token = sessionStorage.getItem('zent_master_token') || '';
+      const signRes = await fetch('/api/sign-license', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          payload: {
+            orgId: mart.orgId,
+            plan,
+            maxCounters,
+            expiresAt: expiresIso,
+          },
+        }),
       });
+      const signData = (await signRes.json()) as { licenseKey?: string; error?: string };
+      if (!signRes.ok || !signData.licenseKey) {
+        setMessage(signData.error || 'Failed to sign enterprise license key.');
+        return;
+      }
+      issuedLicense = signData.licenseKey;
     }
 
     const { error } = await sb.from('subscriptions').upsert(
@@ -1016,6 +1083,7 @@ export function App(): React.JSX.Element {
             onClick={() => {
               void recordAudit('ADMIN_LOGOUT', 'Master Console', 'Admin signed out');
               sessionStorage.removeItem('zent_master_user');
+              sessionStorage.removeItem('zent_master_token');
               setSessionUser(null);
             }}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-semibold"

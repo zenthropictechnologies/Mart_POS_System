@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import { resolveOfficialPlanPrice, sanitizeCheckoutOrigin } from './_pricing';
+import { applyVercelRateLimit, readJsonBody } from './_rateLimit';
 
-interface CreateSessionBody {
+interface CreateSessionBody extends Record<string, unknown> {
   planId?: string;
   planName?: string;
   amountPkr?: number;
@@ -23,11 +25,23 @@ export default async function handler(
     return;
   }
 
-  const body = req.body || {};
-  const amountPkr = Math.max(100, Math.round(Number(body.amountPkr || 0)));
-  const origin = (body.origin || 'https://zenthropic-martpos-web.vercel.app').replace(/\/$/, '');
-  const planName = body.planName || 'MartPOS Subscription';
-  const cycle = body.billingCycle === 'yearly' ? 'year' : 'month';
+  if (!applyVercelRateLimit(req, res, { keyPrefix: 'checkout_create', maxRequests: 15, windowMs: 60_000 })) {
+    return;
+  }
+
+  const body = await readJsonBody<CreateSessionBody>(req);
+  const resolved = resolveOfficialPlanPrice(body.planId, body.billingCycle);
+  if (!resolved) {
+    res.statusCode = 400;
+    res.end(JSON.stringify({ error: 'Invalid or non-billable subscription plan selected.' }));
+    return;
+  }
+
+  // Server-authoritative PKR pricing — never trust client-supplied amountPkr
+  const amountPkr = resolved.amountPkr;
+  const origin = sanitizeCheckoutOrigin(body.origin);
+  const planName = resolved.planName;
+  const cycle = resolved.billingCycle === 'yearly' ? 'year' : 'month';
 
   // 1. Primary: Safepay Pakistan (Direct Meezan Bank Payouts, Cards, Wallets)
   const safepayKey = process.env.SAFEPAY_API_KEY;
@@ -72,7 +86,9 @@ export default async function handler(
       }
 
       const orderId = `MP-${Date.now().toString(36).toUpperCase()}`;
-      const redirectUrl = `${origin}/?login=1&safepay_tracker=${encodeURIComponent(tracker)}`;
+      const redirectUrl = `${origin}/?login=1&safepay_tracker=${encodeURIComponent(
+        tracker,
+      )}&plan_id=${encodeURIComponent(resolved.planId)}&billing_cycle=${encodeURIComponent(resolved.billingCycle)}`;
       const cancelUrl = `${origin}/?login=1&stripe_cancelled=1`;
       const checkoutUrl = `${checkoutBase}/components?env=${sfEnv}&tracker=${encodeURIComponent(
         tracker,

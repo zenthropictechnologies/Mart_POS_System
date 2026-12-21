@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { MultiCounterHub } from '../realtime/multiCounterHub.js';
 import { supabase } from '../lib/supabaseClient.js';
+import { asyncHandler, withOrgLock } from '../lib/asyncHandler.js';
 
 export function createPosRouter(counterHub?: MultiCounterHub): Router {
   const posRouter = Router();
@@ -29,7 +30,7 @@ export function createPosRouter(counterHub?: MultiCounterHub): Router {
   });
 
   // POST /api/v1/pos/sales (Checkout + Cloud Sync + Realtime Multi-Counter Broadcast)
-  posRouter.post('/sales', async (req: Request, res: Response) => {
+  posRouter.post('/sales', asyncHandler(async (req: Request, res: Response) => {
     const data = checkoutSchema.parse(req.body);
     const invoiceNumber = data.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`;
     const orgId = req.orgId || 'org_default';
@@ -50,35 +51,38 @@ export function createPosRouter(counterHub?: MultiCounterHub): Router {
       items: data.items,
     };
 
-    const { data: savedSale, error } = await supabase
-      .from('cloud_sales')
-      .upsert(salePayload, { onConflict: 'org_id,invoice_number' })
-      .select()
-      .single();
+    const { savedSale, error } = await withOrgLock(orgId, async () => {
+      const upsertRes = await supabase
+        .from('cloud_sales')
+        .upsert(salePayload, { onConflict: 'org_id,invoice_number' })
+        .select()
+        .single();
 
-    // Best-effort stock decrement for each item in cloud_products
-    if (!error) {
-      for (const item of data.items) {
-        if (item.barcode) {
-          const { data: prod } = await supabase
-            .from('cloud_products')
-            .select('id, stock_quantity')
-            .eq('org_id', orgId)
-            .eq('barcode', item.barcode)
-            .maybeSingle();
-
-          if (prod) {
-            await supabase
+      // Atomic per-org stock decrement for each item in cloud_products
+      if (!upsertRes.error) {
+        for (const item of data.items) {
+          if (item.barcode) {
+            const { data: prod } = await supabase
               .from('cloud_products')
-              .update({
-                stock_quantity: Math.max(0, (prod.stock_quantity || 0) - item.quantity),
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', prod.id);
+              .select('id, stock_quantity')
+              .eq('org_id', orgId)
+              .eq('barcode', item.barcode)
+              .maybeSingle();
+
+            if (prod) {
+              await supabase
+                .from('cloud_products')
+                .update({
+                  stock_quantity: Math.max(0, (prod.stock_quantity || 0) - item.quantity),
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', prod.id);
+            }
           }
         }
       }
-    }
+      return { savedSale: upsertRes.data, error: upsertRes.error };
+    });
 
     // Broadcast Realtime stock decrement to all other counters in this mart (<80ms)
     if (counterHub) {
@@ -105,7 +109,7 @@ export function createPosRouter(counterHub?: MultiCounterHub): Router {
       data: savedSale ?? { id: `sale_${Date.now()}`, ...salePayload, created_at: new Date().toISOString() },
       message: 'Sale finalized and synchronized across all counters.',
     });
-  });
+  }));
 
   // GET /api/v1/pos/sales (Recent sales for this org)
   posRouter.get('/sales', async (req: Request, res: Response) => {

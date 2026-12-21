@@ -97,17 +97,28 @@ export function LicenseRenewalPortal({
         }
       }
 
-      // Generate HMAC-SHA256 signed ZENT license token
-      const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
-      const licenseKey = await signEnterpriseLicensePayload({
-        orgId: resolvedOrgId || undefined,
-        org: orgName.trim(),
-        plan: targetPlan,
-        maxCounters,
-        expiresAt,
-        machineCode: machineCode.trim() || 'ANY',
-        nonce: Date.now().toString(36).toUpperCase(),
+      // Generate HMAC-SHA256 signed ZENT license token via server-side signing API
+      const signResp = await fetch('/api/license-ops', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'sign',
+          payload: {
+            orgId: resolvedOrgId || undefined,
+            org: orgName.trim(),
+            plan: targetPlan,
+            maxCounters,
+            expiresAt,
+            machineCode: machineCode.trim() || 'ANY',
+            nonce: Date.now().toString(36).toUpperCase(),
+          },
+        }),
       });
+      const signJson = (await signResp.json()) as { licenseKey?: string; error?: string };
+      if (!signResp.ok || !signJson.licenseKey) {
+        throw new Error(signJson.error || 'Failed to generate signed license key.');
+      }
+      const licenseKey = signJson.licenseKey;
 
       let restoredCounts: { products: number; customers: number } | undefined;
 

@@ -294,19 +294,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
 
-    // 2. Phone / Backend API OTP
-    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
-    try {
-      const res = await fetch(`${apiBase}/api/v1/auth/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: cleanTarget, channel }),
-      });
-      if (res.ok) {
-        return { success: true };
+    // 2. Phone / Backend API OTP (if configured)
+    const apiBase = (ENV_CONFIG.apiUrl || '').trim();
+    if (apiBase) {
+      try {
+        const res = await fetch(`${apiBase}/api/v1/auth/send-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target: cleanTarget, channel }),
+        });
+        if (res.ok) {
+          return { success: true };
+        }
+      } catch {
+        // Backend offline
       }
-    } catch {
-      // Backend offline
     }
 
     return {
@@ -348,21 +350,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
 
-    // 2. Backend API OTP verification
-    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
-    try {
-      const res = await fetch(`${apiBase}/api/v1/auth/verify-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: cleanTarget, code: cleanCode }),
-      });
-      if (res.ok) {
-        return { success: true };
+    // 2. Backend API OTP verification (if configured)
+    const apiBase = (ENV_CONFIG.apiUrl || '').trim();
+    if (apiBase) {
+      try {
+        const res = await fetch(`${apiBase}/api/v1/auth/verify-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target: cleanTarget, code: cleanCode }),
+        });
+        if (res.ok) {
+          return { success: true };
+        }
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        if (errJson.error) return { success: false, error: errJson.error };
+      } catch {
+        // ignore
       }
-      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-      if (errJson.error) return { success: false, error: errJson.error };
-    } catch {
-      // ignore
     }
 
     return { success: false, error: 'Invalid verification code. Please check and try again.' };
@@ -380,10 +384,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     let orgId = `org_${cleanStore.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString().slice(-4)}`;
     let token = `zent_org_${Date.now()}`;
 
-    // 1. Register via Unified Backend Server + Supabase
-    const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
-    try {
-      const res = await fetch(`${apiBase}/api/v1/auth/register`, {
+    // 1. Register via Unified Backend Server + Supabase (if backend URL configured)
+    const apiBase = (ENV_CONFIG.apiUrl || '').trim();
+    if (apiBase) {
+      try {
+        const res = await fetch(`${apiBase}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -405,6 +410,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     } catch {
       // Fallback to direct Supabase or local tenant creation
+    }
     }
 
     // 2. Persist Organization, Subscription, Counter, Staff & Audit in Supabase
@@ -450,28 +456,43 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           const durationDays = isPaidPlan ? (input.billingCycle === 'yearly' ? 365 : 30) : 7;
           const effectiveEnd = new Date(Date.now() + durationDays * 86400000).toISOString();
           let issuedLicenseKey: string | null = null;
-          if (isPaidPlan) {
-            const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
-            issuedLicenseKey = await signEnterpriseLicensePayload({
-              orgId,
-              org: cleanStore,
-              plan: input.plan,
-              maxCounters: input.maxCounters,
-              expiresAt: effectiveEnd,
-            });
+          if (isPaidPlan && input.paymentRef) {
             try {
-              localStorage.setItem(`martpos_license_key_${orgId}`, issuedLicenseKey);
-              localStorage.setItem(
-                `martpos_license_meta_${orgId}`,
-                JSON.stringify({
-                  plan: input.plan,
-                  maxCounters: input.maxCounters,
-                  expiresAt: effectiveEnd,
-                  activatedAt: new Date().toISOString(),
+              const signResp = await fetch('/api/license-ops', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'sign',
+                  paymentRef: input.paymentRef,
+                  payload: {
+                    orgId,
+                    org: cleanStore,
+                    plan: input.plan,
+                    maxCounters: input.maxCounters,
+                    expiresAt: effectiveEnd,
+                  },
                 }),
-              );
+              });
+              const signJson = (await signResp.json()) as { licenseKey?: string };
+              issuedLicenseKey = signJson.licenseKey || null;
             } catch {
-              // ignore
+              issuedLicenseKey = null;
+            }
+            if (issuedLicenseKey) {
+              try {
+                localStorage.setItem(`martpos_license_key_${orgId}`, issuedLicenseKey);
+                localStorage.setItem(
+                  `martpos_license_meta_${orgId}`,
+                  JSON.stringify({
+                    plan: input.plan,
+                    maxCounters: input.maxCounters,
+                    expiresAt: effectiveEnd,
+                    activatedAt: new Date().toISOString(),
+                  }),
+                );
+              } catch {
+                // ignore
+              }
             }
           }
           await Promise.all([

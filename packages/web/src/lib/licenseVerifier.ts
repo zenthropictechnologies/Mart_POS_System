@@ -1,6 +1,5 @@
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import type { LicenseStatus } from '@shared/types/licensing';
-import { verifyEnterpriseLicenseSignature } from '@shared/utils/security';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -80,8 +79,21 @@ export async function activateEnterpriseLicense(
 
   const { licenseKey, payload } = decoded;
 
-  // Cryptographic HMAC-SHA256 verification (IGRC-03); legacy .SIGNED/.LIC allowed only if verified on server subscriptions
-  const hasValidHmac = await verifyEnterpriseLicenseSignature(licenseKey);
+  // Server-side cryptographic HMAC-SHA256 verification; legacy .SIGNED/.LIC allowed only if verified on server subscriptions
+  let hasValidHmac = false;
+  try {
+    const verifyRes = await fetch('/api/license-ops', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', licenseKey }),
+    });
+    if (verifyRes.ok) {
+      const verifyJson = (await verifyRes.json()) as { valid?: boolean };
+      hasValidHmac = Boolean(verifyJson.valid);
+    }
+  } catch {
+    hasValidHmac = false;
+  }
   if (!hasValidHmac) {
     let verifiedOnServer = false;
     const sbCheck = getSupabase();

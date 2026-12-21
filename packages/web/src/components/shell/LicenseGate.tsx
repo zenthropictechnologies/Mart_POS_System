@@ -138,14 +138,23 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
                 const nextExp = new Date(Date.now() + addDays * 86400000).toISOString();
                 const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === sub.plan);
                 const chargePkr = planObj ? (cycle === 'yearly' ? planObj.yearlyPkr : planObj.monthlyPkr) : 0;
-                const { signEnterpriseLicensePayload } = await import('@shared/utils/security');
-                const renewedKey = await signEnterpriseLicensePayload({
-                  orgId: currentUser.orgId,
-                  org: currentUser.storeName,
-                  plan: String(sub.plan),
-                  maxCounters: Number(sub.max_counters ?? 1),
-                  expiresAt: nextExp,
+                const signResp = await fetch('/api/license-ops', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    action: 'sign',
+                    payload: {
+                      orgId: currentUser.orgId,
+                      org: currentUser.storeName,
+                      plan: String(sub.plan),
+                      maxCounters: Number(sub.max_counters ?? 1),
+                      expiresAt: nextExp,
+                    },
+                  }),
                 });
+                const signJson = (await signResp.json()) as { licenseKey?: string };
+                const renewedKey = signJson.licenseKey || '';
+                if (!renewedKey) return;
                 await Promise.all([
                   sb
                     .from('subscriptions')

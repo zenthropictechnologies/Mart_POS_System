@@ -104,16 +104,18 @@ export function ComplaintModal({ isOpen, onClose }: ComplaintModalProps): React.
         });
       }
 
-      const apiBase = ENV_CONFIG.apiUrl || 'http://localhost:3001';
-      void fetch(`${apiBase}/api/v1/support/complaint-ack`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: contactEmail.trim().toLowerCase(),
-          orgName,
-          subject: subject.trim(),
-        }),
-      }).catch(() => {});
+      const apiBase = (ENV_CONFIG.apiUrl || '').trim();
+      if (apiBase) {
+        void fetch(`${apiBase}/api/v1/support/complaint-ack`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: contactEmail.trim().toLowerCase(),
+            orgName,
+            subject: subject.trim(),
+          }),
+        }).catch(() => {});
+      }
 
       setSubmitted(true);
     } catch (err) {
