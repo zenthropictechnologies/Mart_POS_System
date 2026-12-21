@@ -10,7 +10,7 @@ interface LoginBody {
 // Production deployments should set MASTER_ADMIN_PASSWORD + MASTER_SESSION_SECRET in Vercel env vars.
 const DEFAULT_SALT = 'zent_master_2026_salt';
 const DEFAULT_SCRYPT_HEX =
-  '25fc3393e30627cb624b3784bbef157a0d27f3234625d277cb4bc928f8b237dd498301be1e1c8da90e849059ac4f84eb1555c7fc97b04769f70e5e466109e275';
+  'c5881e0dc96f394c00d6bf751d47d277c904ff9b19df5812fa3d0b82438ef76acc99cf1aaa617cc962553a9405c84048b769c32ad104a4cc9f13e99960f55337';
 
 const failedAttempts = new Map<string, { count: number; lockUntil: number }>();
 
